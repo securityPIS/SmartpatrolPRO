@@ -41,6 +41,8 @@ const ICON = {
   moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  updown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
   edit: '<path d="M4.5 19.5 5.3 15 15.6 4.7a2 2 0 0 1 2.8 0l.9.9a2 2 0 0 1 0 2.8L9 18.7z"/><path d="M13.5 6.8l3.7 3.7"/>',
   dots: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
@@ -89,23 +91,23 @@ const SISI = [
   ['gangway', 'Gangway dijaga, identitas tamu diperiksa dan dicatat', 's'],
 ];
 const TITIK = [
-  { key: 'anjungan', nama: 'Anjungan', isps: 'Area terbatas & komunikasi keamanan ∙ ISPS A/7.2.4, 7.2.7', items: [
+  { key: 'anjungan', nama: 'Anjungan', pos: [74, 70, 44], isps: 'Area terbatas & komunikasi keamanan ∙ ISPS A/7.2.4, 7.2.7', items: [
     ['akses', 'Pintu anjungan terkendali, terkunci bila tidak dijaga'],
     ['orang', 'Tidak ada orang tidak berwenang di anjungan'],
     ['level', 'Security level kapal diketahui dan langkahnya dijalankan'],
     ['kom', 'Radio, SSAS, dan alat komunikasi keamanan berfungsi'],
     ['log', 'Buku catatan keamanan (security log) terisi'],
   ] },
-  { key: 'haluan', nama: 'Haluan', isps: 'Area terbatas & pengawasan dek ∙ ISPS A/7.2.4, 7.2.5', items: [
+  { key: 'haluan', nama: 'Haluan', pos: [312, 80, 50], isps: 'Area terbatas & pengawasan dek ∙ ISPS A/7.2.4, 7.2.5', items: [
     ['kunci', 'Forecastle store, hatch, dan pintu tertutup serta terkunci'],
     ['asing', 'Tidak ada orang, barang, atau paket mencurigakan'],
     ['panjat', 'Hawse pipe dan rantai jangkar bebas tanda pemanjatan'],
     ['terang', 'Penerangan dek haluan memadai', 'm'],
     ['tambat', 'Tali tambat aman dan rat guard terpasang', 's'],
   ] },
-  { key: 'kanan', nama: 'Lambung Kanan', isps: 'Kontrol akses & perairan sekitar ∙ ISPS A/7.2.2, 7.2.5', items: SISI },
-  { key: 'kiri', nama: 'Lambung Kiri', isps: 'Kontrol akses & perairan sekitar ∙ ISPS A/7.2.2, 7.2.5', items: SISI },
-  { key: 'cctv', nama: 'Monitor CCTV', isps: 'Pemantauan dek & area terbatas ∙ ISPS A/7.2.4, 7.2.5', cctv: true, items: [
+  { key: 'kanan', nama: 'Lambung Kanan', pos: [196, 108, 134], isps: 'Kontrol akses & perairan sekitar ∙ ISPS A/7.2.2, 7.2.5', items: SISI },
+  { key: 'kiri', nama: 'Lambung Kiri', pos: [196, 52, 30], isps: 'Kontrol akses & perairan sekitar ∙ ISPS A/7.2.2, 7.2.5', items: SISI },
+  { key: 'cctv', nama: 'Monitor CCTV', pos: [74, 92, 126], isps: 'Pemantauan dek & area terbatas ∙ ISPS A/7.2.4, 7.2.5', cctv: true, items: [
     ['nyala', 'Semua kamera menyala dan gambar jelas'],
     ['rekam', 'Rekaman berjalan dan tersimpan'],
     ['cakupan', 'Gangway, dek, dan area terbatas terpantau kamera'],
@@ -113,6 +115,12 @@ const TITIK = [
     ['aktivitas', 'Tidak ada aktivitas mencurigakan di layar monitor'],
   ] },
 ];
+// Checkpoint yang diubah supervisor (halaman Checkpoint) disimpan di HP ini dan menggantikan daftar dasar di atas.
+// pos = [x, y, y label] di denah kapal (viewBox 360 x 160). Butir: [key, teks, 's' hanya saat sandar | 'm' hanya shift malam].
+{ const s = LS.get('titik', null); if (Array.isArray(s) && s.length) TITIK.splice(0, TITIK.length, ...s); }
+const simpanTitik = () => LS.set('titik', TITIK);
+const NT = () => TITIK.length; // jumlah checkpoint; bagian patroli = 0 (kondisi), 1..NT (titik), NT+1 (ringkasan)
+const stepOk = x => /^\d+$/.test(x ?? '') && +x <= NT() + 1;
 
 const SEGEL1 = [{ k: 'segel', l: 'Nomor segel manifold / valve (sebelum)', hint: 'Pisahkan dengan koma' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
 const SEGEL2 = [{ k: 'segel', l: 'Nomor segel (sesudah)', req: 1 }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
@@ -396,7 +404,6 @@ const strip = d => { const { jamEdit, jamManual, jamAlasan, ...rest } = d; retur
 /* ---------- Gambar kapal (denah dari atas) ---------- */
 const HULL = 'M44 52H262C302 52 328 66 342 80C328 94 302 108 262 108H44C35 108 28 101 28 92V68C28 59 35 52 44 52Z';
 const DECK = 'M48 57H260C296 57 318 69 330 80C318 91 296 103 260 103H48C41 103 34 98 34 91V69C34 62 41 57 48 57Z';
-const PTS = { anjungan: [74, 70, 'Anjungan', 44], cctv: [74, 92, 'Monitor CCTV', 126], kiri: [196, 52, 'Lambung Kiri', 30], kanan: [196, 108, 'Lambung Kanan', 134], haluan: [312, 80, 'Haluan', 50] };
 const ST = { belum: 'belum diperiksa', aman: 'aman', temuan: 'ada temuan' };
 // Gambar gaya blueprint (general arrangement, tampak atas): garis putih-biru di atas grid teknis.
 const gridPath = step => { let d = ''; for (let x = 0; x <= 360; x += step) d += `M${x} 0V160`; for (let y = 0; y <= 160; y += step) d += `M0 ${y}H360`; return d; };
@@ -425,12 +432,12 @@ const BP_FRAME = `<path class="bpg" d="${BP_GRID}"/><path class="bpg2" d="${BP_M
 <text class="bpt dim" x="120" y="147.5">L.O.A.</text><text class="bpt dim" x="10" y="83">B</text><text class="bpt" x="356" y="82">CL</text>`;
 // nav: titik bisa diketuk untuk membuka form titik itu (patroli rutin tidak harus berurutan).
 function mk(k, st, act, nav) {
-  const [x, y, n, ly] = PTS[k], s = TITIK.findIndex(T => T.key === k) + 1;
+  const T = TITIK.find(x => x.key === k), [x, y, ly] = T.pos || [180, 80, 56], n = esc(T.nama), s = TITIK.indexOf(T) + 1;
   const glyph = st === 'aman' ? `<path class="gl" d="M${x - 4} ${y}l3 3 5-6"/>` : st === 'temuan' ? `<path class="gl" d="M${x} ${y - 4.5}v5M${x} ${y + 3.6}v.4"/>` : '';
   const a = nav ? ` data-act="goto" data-s="${s}" role="button" tabindex="0" aria-label="Buka titik ${n} (${ST[st]})"${act ? ' aria-current="step"' : ''}` : '';
   return `<g class="mk ${st}${act ? ' act' : ''}${nav ? ' tap' : ''}"${a}><title>${n}: ${ST[st]}</title>${nav ? `<circle class="hit" cx="${x}" cy="${y}" r="17"/>` : ''}${act ? `<circle class="ring" cx="${x}" cy="${y}" r="15"/>` : ''}<circle class="dot2" cx="${x}" cy="${y}" r="9.5"/>${glyph}<text class="lb" x="${x}" y="${ly}">${n}</text></g>`;
 }
-const shipSVG = (states = {}, active = null, o = {}) => `<svg class="ship${o.sm ? ' sm' : ''}${o.nav ? ' navship' : ''}" viewBox="0 0 360 160"${o.shift ? ` data-k="${o.shift}"` : ''}${o.lihat ? ` data-t="${o.lihat}"` : ''} ${o.nav ? 'role="group"' : 'role="img"'} aria-label="Denah titik patroli di kapal${o.nav ? '. Ketuk titik untuk membukanya' : ''}">${BP_FRAME}${shipBody()}${o.bare ? '' : Object.keys(PTS).map(k => mk(k, states[k] || 'belum', k === active, o.nav)).join('')}</svg>`;
+const shipSVG = (states = {}, active = null, o = {}) => `<svg class="ship${o.sm ? ' sm' : ''}${o.nav ? ' navship' : ''}" viewBox="0 0 360 160"${o.shift ? ` data-k="${o.shift}"` : ''}${o.lihat ? ` data-t="${o.lihat}"` : ''} ${o.nav ? 'role="group"' : 'role="img"'} aria-label="Denah titik patroli di kapal${o.nav ? '. Ketuk titik untuk membukanya' : ''}">${BP_FRAME}${shipBody()}${o.bare ? '' : TITIK.map(({ key: k }) => mk(k, states[k] || 'belum', k === active, o.nav)).join('')}</svg>`;
 const miniShip = () => `<svg viewBox="22 48 328 68" aria-hidden="true">${shipBody()}</svg>`;
 
 /* ---------- Helper laporan ---------- */
@@ -501,15 +508,15 @@ let homeShift = null; // shift yang dipilih di beranda; kosong = shift yang seda
 const sudahLapor = (key, tanggal) => mine().find(r => r.type === 'rutin' && r.data.tanggal === tanggal && r.data.key === key);
 function patrolList(key, tanggal, rep, now) {
   const x = slotInfo(key, tanggal), names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
-  const row = (s, cls, mark, sub, href) => `<${href ? `a href="${href}"` : 'div'} class="row pr ${cls}"><i class="pi">${mark}</i><span class="rt"><b>${names[s]}</b><small>${sub}</small></span>${href ? ic('chev', 18) : ''}</${href ? 'a' : 'div'}>`;
+  const row = (s, cls, mark, sub, href, nm = names[s]) => `<${href ? `a href="${href}"` : 'div'} class="row pr ${cls}"><i class="pi">${mark}</i><span class="rt"><b>${esc(nm)}</b><small>${sub}</small></span>${href ? ic('chev', 18) : ''}</${href ? 'a' : 'div'}>`;
   const ok = ic('check', 18), warn = ic('alert', 18);
   if (rep) {
     const h = rep.data.header;
     return row(0, 'ok', ok, `${esc(h.kondisi)} ∙ ${esc(h.lokasi)}${h.seclevel ? ` ∙ Security Level ${esc(h.seclevel)}` : ''}`, `#/detail/${rep.id}`)
-      + rep.data.titik.map((t, i) => { const n = temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0); return row(i + 1, n ? 'temuan' : 'aman', n ? warn : ok, n ? `${n} temuan` : 'Aman, semua butir sesuai', `#/detail/${rep.id}`); }).join('')
-      + row(6, 'ok', ok, `Terkirim ${hm(rep.createdAt)}${rep.data.terlambat ? ' ∙ terlambat' : ''}`, `#/detail/${rep.id}`);
+      + rep.data.titik.map((t, i) => { const n = temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0); return row(i + 1, n ? 'temuan' : 'aman', n ? warn : ok, n ? `${n} temuan` : 'Aman, semua butir sesuai', `#/detail/${rep.id}`, t.nama); }).join('')
+      + row(names.length - 1, 'ok', ok, `Terkirim ${hm(rep.createdAt)}${rep.data.terlambat ? ' ∙ terlambat' : ''}`, `#/detail/${rep.id}`);
   }
-  const icon = s => (s && s < 6 ? s : s ? ic('doc', 16) : ic('pin', 16));
+  const icon = s => (s && s <= NT() ? s : s ? ic('doc', 16) : ic('pin', 16));
   if (now < x.start) return names.map((_, s) => row(s, 'off', icon(s), `Dibuka pukul ${pad(x.start.getHours())}.00`)).join('');
   // Shift terlewat tanpa laporan: isian yang sempat disimpan tetap bisa dibuka, tetapi hanya untuk dilihat.
   const lewat = now >= x.end;
@@ -517,7 +524,7 @@ function patrolList(key, tanggal, rep, now) {
   return withF(d, () => names.map((_, s) => {
     const href = lewat ? `#/lihat/${key}/${tanggal}/${s}` : `#/rutin/${key}/${s}`;
     if (s === 0) { const st = stepState(0, d); return row(0, st, st === 'ok' ? ok : ic(lewat ? 'lock' : 'pin', 16), st === 'ok' ? `${esc(d.h.kondisi)} ∙ ${esc(d.h.lokasi)} ∙ Security Level ${esc(d.h.seclevel)}` : st ? 'Belum lengkap' : lewat ? 'Tidak diisi' : 'Kondisi kapal, lokasi, cuaca, security level', href); }
-    if (s === 6) { const all = [0, 1, 2, 3, 4, 5].every(n => !errRutin(n).length); return row(6, lewat ? 'off' : all ? 'isi' : '', ic(lewat ? 'lock' : 'doc', 16), lewat ? 'Tidak dikirim. Lihat ringkasan isian' : all ? 'Semua lengkap. Periksa lalu kirim laporan' : 'Periksa dan kirim laporan', href); }
+    if (s === NT() + 1) { const all = names.slice(0, -1).every((_, n) => !errRutin(n).length); return row(s, lewat ? 'off' : all ? 'isi' : '', ic(lewat ? 'lock' : 'doc', 16), lewat ? 'Tidak dikirim. Lihat ringkasan isian' : all ? 'Semua lengkap. Periksa lalu kirim laporan' : 'Periksa dan kirim laporan', href); }
     const i = s - 1, st = stepState(s, d), tem = noItems(i, d).length, done = st === 'aman' || st === 'temuan';
     return row(s, tem ? 'temuan' : st, tem ? warn : done ? ok : s, tem ? `${tem} temuan${done ? '' : ' ∙ belum lengkap'}` : done ? 'Aman, semua butir sesuai' : st === 'isi' ? 'Belum lengkap' : lewat ? 'Tidak diperiksa' : 'Belum diperiksa', href);
   }).join(''));
@@ -537,8 +544,8 @@ function vHome() {
     else { st = 'Terlewat ∙ tidak dilaporkan'; cls = 'bad'; }
     return `<button type="button" class="slot ${cls}" data-act="pickShift" data-k="${key}" aria-pressed="${key === sel}"><span class="sl">${x.label}</span><span class="sw">${win(x)}</span><span class="pill ${cls}">${esc(st)}</span></button>`;
   };
-  const doneN = cur ? 5 : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : 0;
-  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/5 titik</span></div>${lewat ? `<p class="callout">${ic('lock', 16)} Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now)}</div>`;
+  const nT = cur ? cur.data.titik.length : NT(), doneN = cur ? nT : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : 0;
+  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${lewat ? `<p class="callout">${ic('lock', 16)} Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now)}</div>`;
   const run = reps.filter(r => r.type === 'aktivitas' && !r.data.selesai).sort(byMulai);
   const today = reps.filter(r => ymd(new Date(r.createdAt)) === ymd(now)), tem = today.reduce((n, r) => n + temuanOf(r), 0);
   // Ringkasan laporan selain patroli rutin (hari ini), bukan tautan ke formulir.
@@ -563,8 +570,22 @@ ${ringkas}`,
 const draftKey = () => 'draft.' + me.id;
 // Dua slot draf: shift yang sedang berjalan + shift sebelumnya (supaya isian shift terlewat masih bisa dilihat).
 const isDraft = (d, key, tanggal) => d && d.kind === 'rutin' && d.v === 2 && d.key === key && d.tanggal === tanggal && d.kapal === me.kapal;
-function draftFor(key, tanggal) { const d = LS.get(draftKey()); return isDraft(d, key, tanggal) ? d : null; }
-function draftLama(key, tanggal) { const d = LS.get(draftKey()), p = LS.get('prev.' + draftKey()); return isDraft(d, key, tanggal) ? d : isDraft(p, key, tanggal) ? p : null; }
+function draftFor(key, tanggal) { const d = LS.get(draftKey()); return isDraft(d, key, tanggal) ? cocokkan(d) : null; }
+function draftLama(key, tanggal) { const d = LS.get(draftKey()), p = LS.get('prev.' + draftKey()); return cocokkan(isDraft(d, key, tanggal) ? d : isDraft(p, key, tanggal) ? p : null); }
+// Checkpoint bisa diubah supervisor: isian draf dicocokkan ke daftar checkpoint sekarang lewat key-nya.
+const TITIK_V1 = ['anjungan', 'haluan', 'kanan', 'kiri', 'cctv']; // urutan draf lama (sebelum ada field tk)
+function cocokkan(d) {
+  if (!d) return d;
+  const keys = TITIK.map(T => T.key), old = d.tk || TITIK_V1;
+  if (old.join() === keys.join() && d.t.length === keys.length) return d;
+  const by = Object.fromEntries(old.map((k, i) => [k, d.t[i]]).filter(([, t]) => t));
+  const stepKey = d.step >= 1 && d.step <= old.length ? old[d.step - 1] : null;
+  d.t = TITIK.map(T => { const t = by[T.key] || titikBaru(T); if (T.cctv && t.total === undefined) Object.assign(t, { total: '', menyala: '' }); return t; });
+  d.tk = keys;
+  d.step = stepKey ? (keys.includes(stepKey) ? keys.indexOf(stepKey) + 1 : 0) : d.step > old.length ? keys.length + 1 : 0;
+  return d;
+}
+const titikBaru = T => ({ ...(T.cctv ? { total: LS.get('cctv.' + me.kapal, ''), menyala: '' } : {}), items: {}, lain: '', foto: [], catatan: '', tm: {} });
 function saveDraft() {
   if (F?.kind !== 'rutin') return;
   const old = LS.get(draftKey());
@@ -577,7 +598,7 @@ let dtimer; const saveDraftSoon = () => { clearTimeout(dtimer); dtimer = setTime
 const newRutin = (key, tanggal) => ({
   kind: 'rutin', v: 2, kapal: me.kapal, key, tanggal, step: 0, setuju: '',
   h: { kondisi: '', lokasi: '', cuaca: '', seclevel: lastSecLevel() },
-  t: TITIK.map(T => ({ ...(T.cctv ? { total: LS.get('cctv.' + me.kapal, ''), menyala: '' } : {}), items: {}, lain: '', foto: [], catatan: '', tm: {} })),
+  tk: TITIK.map(T => T.key), t: TITIK.map(titikBaru),
 });
 const itemsOf = (T, f = F) => T.items.filter(it => !it[2] || (it[2] === 's' ? f.h.kondisi === 'Sandar' : f.key === 'malam'));
 // Butir yang tidak sesuai (+ "temuan lain") → masing-masing punya blok 5W 1H sendiri.
@@ -591,7 +612,7 @@ function statusTitik(i, f = F) {
 // Status tiap bagian untuk tab: 'ok' (kondisi lengkap), 'aman'/'temuan' (titik lengkap), 'isi' (sudah diisi sebagian), '' (belum).
 function stepState(s, f = F) {
   if (s === 0) return errRutin(0).length ? (f.h.kondisi || f.h.cuaca ? 'isi' : '') : 'ok';
-  if (s > 5) return '';
+  if (s > NT()) return '';
   if (!errRutin(s).length) return statusTitik(s - 1, f);
   const t = f.t[s - 1]; return Object.keys(t.items).length || t.foto.length || t.lain ? 'isi' : '';
 }
@@ -604,7 +625,7 @@ function errRutin(st) {
     if (!F.h.lokasi.trim()) e.push('Lokasi');
     if (!F.h.cuaca) e.push('Cuaca');
     if (!F.h.seclevel) e.push('Security level');
-  } else if (st <= 5) {
+  } else if (st <= NT()) {
     const i = st - 1, T = TITIK[i], t = F.t[i];
     if (T.cctv) {
       if (!(num(t.total) > 0)) e.push('Jumlah kamera total');
@@ -631,7 +652,7 @@ ${fld('Cuaca', chips('h.cuaca', ['Cerah', 'Berawan', 'Hujan', 'Badai'], h.cuaca)
 // nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
 function stepTitik(i, nav = {}) {
   const T = TITIK[i], t = F.t[i], st = statusTitik(i), p = `t.${i}`, where = whereOf(i);
-  let h = `<div class="mini">${shipSVG(allStates(), T.key, { sm: 1, nav: 1, ...nav })}</div><h2 class="st">${T.nama}</h2><p class="isps">${ic('shield', 15)}${esc(T.isps)}</p>${gpsChip()}`;
+  let h = `<div class="mini">${shipSVG(allStates(), T.key, { sm: 1, nav: 1, ...nav })}</div><h2 class="st">${esc(T.nama)}</h2>${T.isps ? `<p class="isps">${ic('shield', 15)}${esc(T.isps)}</p>` : ''}${gpsChip()}`;
   if (T.cctv) h += `<div class="grid2">${fi('Jumlah kamera total', `${p}.total`, t.total, { req: 1, type: 'number', re: 1 })}${fi('Kamera menyala', `${p}.menyala`, t.menyala, { req: 1, type: 'number', re: 1 })}</div>`;
   const list = itemsOf(T);
   const filled = list.filter(([k]) => t.items[k]).length;
@@ -649,16 +670,17 @@ function stepRingkas(si, late) {
   return `<h2 class="st">Ringkasan</h2>
 <div class="sum">${shipSVG(allStates(), null, { nav: 1 })}</div>
 <dl class="kv"><dt>Shift</dt><dd>${si.label} ∙ ${tgl(fromYmd(F.tanggal))}${late ? ' ∙ <span class="pill warn">Terlambat</span>' : ''}</dd><dt>Kondisi</dt><dd>${esc(F.h.kondisi)} ∙ ${esc(F.h.lokasi)}</dd><dt>Security level</dt><dd>${secPill(F.h.seclevel) || '–'}</dd><dt>Cuaca</dt><dd>${esc(F.h.cuaca)}</dd><dt>Petugas</dt><dd>${esc(me.nama)}</dd></dl>
-<ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1); return `<li><button type="button" data-act="goto" data-s="${i + 1}"><span>${T.nama}</span><small>${F.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : 'Belum lengkap'}</span>${ic('chev', 16)}</button></li>`; }).join('')}</ul>
+<ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1); return `<li><button type="button" data-act="goto" data-s="${i + 1}"><span>${esc(T.nama)}</span><small>${F.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : 'Belum lengkap'}</span>${ic('chev', 16)}</button></li>`; }).join('')}</ul>
 ${n ? `<div class="callout bad">${n} titik dengan temuan akan diteruskan ke supervisor.</div>` : ''}
 <button type="button" class="check" data-chip="setuju" data-val="ya" aria-pressed="${F.setuju === 'ya'}"><i>${ic('check', 14)}</i>Saya menyatakan laporan ini benar dan sesuai kondisi di lapangan.</button>`;
 }
 function vRutin(key, step) {
   const s = slotNow();
   if (!SLOTS[key]) key = s.key;
+  if (F?.kind === 'rutin') cocokkan(F);
   if (!F || F.kind !== 'rutin' || F.key !== key || F.tanggal !== s.tanggal) { F = draftFor(key, s.tanggal) || newRutin(key, s.tanggal); applyEnv(); }
   // #/rutin/<shift>/<bagian> dari daftar titik di beranda: buka bagian itu, lalu rapikan alamatnya.
-  if (step != null && /^[0-6]$/.test(step)) { F.step = +step; F.err = null; saveDraft(); history.replaceState(null, '', `#/rutin/${key}`); }
+  if (step != null && stepOk(step)) { F.step = +step; F.err = null; saveDraft(); history.replaceState(null, '', `#/rutin/${key}`); }
   const si = slotInfo(F.key, F.tanggal), now = new Date(), late = false, st = F.step;
   const shut = (icon, b, p, extra = '') => ({ back: '#/home', title: `Patroli ${si.label}`, body: `<div class="emptyst">${ic(icon, 32)}<b>${b}</b><p>${p}</p>${extra}<a class="btn primary" href="#/home">Ke beranda</a></div>` });
   if (now < si.start) return shut('clock', 'Belum dibuka', `Patroli ${si.label} dibuka pukul ${pad(si.start.getHours())}.00.`);
@@ -667,17 +689,17 @@ function vRutin(key, step) {
   // Shift yang sudah lewat dikunci: tidak bisa diisi atau diubah lagi.
   if (now >= si.end) return shut('lock', 'Shift sudah terlewat', `Waktu patroli ${si.label} (${win(si)}) sudah habis, jadi laporannya tidak bisa diisi atau diubah lagi.`);
   const names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
-  let body = st === 0 ? stepHeader(si, late) : st <= 5 ? stepTitik(st - 1) : stepRingkas(si, late);
+  let body = st === 0 ? stepHeader(si, late) : st <= NT() ? stepTitik(st - 1) : stepRingkas(si, late);
   body += errBox();
   const doneN = TITIK.filter((_, i) => ['aman', 'temuan'].includes(stepState(i + 1))).length;
   // Simpan = cek isian bagian ini, simpan ke draf, lalu kembali ke beranda.
-  const bar = st < 6 ? `<button type="button" class="btn primary grow" data-act="simpanBagian">${ic('check', 18)} Simpan</button>` : '<button type="button" class="btn primary grow" data-act="kirimRutin">Kirim laporan</button>';
-  return { back: '#/home', title: `Patroli ${si.label}`, sub: `${names[st]} ∙ ${doneN} dari 5 titik selesai`, body, bar };
+  const bar = st <= NT() ? `<button type="button" class="btn primary grow" data-act="simpanBagian">${ic('check', 18)} Simpan</button>` : '<button type="button" class="btn primary grow" data-act="kirimRutin">Kirim laporan</button>';
+  return { back: '#/home', title: `Patroli ${si.label}`, sub: `${names[st]} ∙ ${doneN} dari ${NT()} titik selesai`, body, bar };
 }
 // Lihat isian shift yang sudah terlewat: hanya baca, semua kontrol dimatikan, draf tidak diubah.
 function vLihat(key, tanggal, step) {
   if (!SLOTS[key] || !/^\d{4}-\d\d-\d\d$/.test(tanggal || '')) return vHome();
-  const si = slotInfo(key, tanggal), st = /^[0-6]$/.test(step) ? +step : 0, rep = sudahLapor(key, tanggal);
+  const si = slotInfo(key, tanggal), st = stepOk(step) ? +step : 0, rep = sudahLapor(key, tanggal);
   if (rep) { location.replace(`#/detail/${rep.id}`); return vDetail(rep.id); }
   if (new Date() < si.end) { location.replace(`#/rutin/${key}/${st}`); return { body: '' }; }
   const d = draftLama(key, tanggal) || withF(null, () => newRutin(key, tanggal));
@@ -687,9 +709,9 @@ function vLihat(key, tanggal, step) {
     const isi = stepState(st, d);
     let h;
     if (st === 0) h = isi ? `<div class="mini">${shipSVG(allStates(), null, { sm: 1, nav: 1, shift: key, lihat: tanggal })}</div><h2 class="st">Kondisi saat patroli</h2><dl class="kv"><dt>Kondisi kapal</dt><dd>${esc(d.h.kondisi) || '–'}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd><dt>Lokasi</dt><dd>${esc(d.h.lokasi) || '–'}</dd><dt>Cuaca</dt><dd>${esc(d.h.cuaca) || '–'}</dd></dl>` : kosong('Kondisi tidak diisi');
-    else if (st <= 5) h = isi ? `<fieldset class="ro" disabled>${stepTitik(st - 1, { shift: key, lihat: tanggal })}</fieldset>` : kosong(`${names[st]} tidak diperiksa`);
+    else if (st <= NT()) h = isi ? `<fieldset class="ro" disabled>${stepTitik(st - 1, { shift: key, lihat: tanggal })}</fieldset>` : kosong(`${esc(names[st])} tidak diperiksa`);
     else h = `<h2 class="st">Ringkasan</h2><div class="sum">${shipSVG(allStates(), null, { nav: 1, shift: key, lihat: tanggal })}</div><dl class="kv"><dt>Shift</dt><dd>${si.label} ∙ ${tgl(fromYmd(tanggal))} ∙ <span class="pill bad">Tidak dikirim</span></dd><dt>Kondisi</dt><dd>${esc(d.h.kondisi) || '–'}${d.h.lokasi ? ` ∙ ${esc(d.h.lokasi)}` : ''}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd></dl>
-<ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1, d); return `<li><a href="#/lihat/${key}/${tanggal}/${i + 1}"><span>${T.nama}</span><small>${d.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : s === 'isi' ? 'Belum lengkap' : 'Tidak diperiksa'}</span>${ic('chev', 16)}</a></li>`; }).join('')}</ul>`;
+<ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1, d); return `<li><a href="#/lihat/${key}/${tanggal}/${i + 1}"><span>${esc(T.nama)}</span><small>${d.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : s === 'isi' ? 'Belum lengkap' : 'Tidak diperiksa'}</span>${ic('chev', 16)}</a></li>`; }).join('')}</ul>`;
     return `<p class="callout">${ic('lock', 16)} ${si.label} (${win(si)}) sudah terlewat. Isian hanya bisa dilihat, tidak bisa diubah.</p>${h}`;
   });
   return { back: '#/home', title: `Patroli ${si.label}`, sub: `${names[st]} ∙ hanya lihat`, body };
@@ -697,15 +719,16 @@ function vLihat(key, tanggal, step) {
 async function kirimRutin() {
   const si = slotInfo(F.key, F.tanggal);
   if (new Date() >= si.end) { toast('Waktu shift sudah habis. Laporan tidak bisa dikirim.'); F = null; return go('#/home'); }
-  for (let s = 0; s < 7; s++) { const e = errRutin(s); if (e.length) { F.step = s; return showErr(e); } }
+  for (let s = 0; s <= NT() + 1; s++) { const e = errRutin(s); if (e.length) { F.step = s; return showErr(e); } }
   const rec = base('rutin');
   const pos = posisi();
   rec.data = { key: F.key, tanggal: F.tanggal, terlambat: new Date() >= si.end, header: F.h, titik: TITIK.map((T, i) => {
     const { tm, ...t } = F.t[i];
     t.items = Object.fromEntries(itemsOf(T).map(([k]) => [k, t.items[k]]));
-    return { key: T.key, nama: T.nama, status: statusTitik(i), ...t, temuan: noItems(i).map(([k, l]) => ({ item: k, butir: l, ...tm[k], dimana: (tm[k].dimana || '').trim(), tempat: whereOf(i).txt + (F.h.lokasi ? ` ∙ ${F.h.lokasi}` : ''), pos: tm[k].pos || pos })) };
+    // butir = teks daftar periksa saat dikirim, supaya laporan tetap terbaca walau checkpoint diubah nanti.
+    return { key: T.key, nama: T.nama, status: statusTitik(i), ...t, butir: itemsOf(T).map(([k, l]) => [k, l]), temuan: noItems(i).map(([k, l]) => ({ item: k, butir: l, ...tm[k], dimana: (tm[k].dimana || '').trim(), tempat: whereOf(i).txt + (F.h.lokasi ? ` ∙ ${F.h.lokasi}` : ''), pos: tm[k].pos || pos })) };
   }) };
-  if (F.t[4].total !== '') LS.set('cctv.' + me.kapal, F.t[4].total);
+  F.t.forEach((t, i) => { if (TITIK[i].cctv && t.total) LS.set('cctv.' + me.kapal, t.total); });
   await save(rec); LS.del(draftKey()); F = null; go('#/home');
   done();
 }
@@ -918,8 +941,8 @@ function vDetail(id) {
 <dl class="kv"><dt>Shift</dt><dd>${SLOTS[r.data.key].label} ∙ ${tgl(fromYmd(r.data.tanggal))}${r.data.terlambat ? ' ∙ <span class="pill warn">Terlambat</span>' : ''}</dd><dt>Kondisi</dt><dd>${esc(h.kondisi)} ∙ ${esc(h.lokasi)}</dd>${h.seclevel ? `<dt>Security level</dt><dd>${secPill(h.seclevel)}</dd>` : ''}<dt>Cuaca</dt><dd>${esc(h.cuaca)}${h.terang ? ` ∙ penerangan ${h.terang === 'ya' ? 'memadai' : 'kurang'}` : ''}</dd>${h.wx ? `<dt>Data cuaca</dt><dd>${esc(h.wx.cuaca)} ${esc(h.wx.suhu)}°C ∙ angin ${esc(h.wx.angin)} km/j dari ${esc(h.wx.arah)}${h.wx.gelombang != null ? ` ∙ gelombang ${esc(h.wx.gelombang)} m` : ''}<br><small class="muted">Open-Meteo, ${hm(h.wx.at)}</small></dd>` : ''}</dl>`
       + r.data.titik.map(t => {
         const T = TITIK.find(x => x.key === t.key);
-        const tms = temuanTitik(t), items = T.items.filter(([k]) => t.items?.[k]);
-        const cam = T.cctv && t.total !== undefined ? `<p>${esc(t.menyala)} dari ${esc(t.total)} kamera menyala</p>` : '';
+        const tms = temuanTitik(t), items = (t.butir || T?.items || []).filter(([k]) => t.items?.[k]);
+        const cam = t.total !== undefined ? `<p>${esc(t.menyala)} dari ${esc(t.total)} kamera menyala</p>` : '';
         const cl = items.length ? `<ul class="clv">${items.map(([k, l]) => `<li class="${t.items[k] === 'tidak' ? 'no' : ''}">${ic(t.items[k] === 'tidak' ? 'x' : 'check', 16)}<span>${esc(l)}</span></li>`).join('')}</ul>` : '';
         return `<section class="dt"><div class="dt-h"><h3>${esc(t.nama)}</h3><span class="pill ${t.status === 'temuan' ? 'bad' : 'ok'}">${t.status === 'temuan' ? `${tms.length || ''} Temuan`.trim() : 'Aman'}</span></div>${cam}${cl}${tms.map(tmBlock).join('')}${t.catatan && !tms.some(x => x.lama) ? `<p>${esc(t.catatan)}</p>` : ''}${gallery(t.foto)}</section>`;
       }).join('');
@@ -1011,7 +1034,18 @@ function vDashboard() {
 }
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
-const supRight = cur => `<nav class="supnav">${[['dashboard', 'Dashboard'], ['penugasan', 'Penugasan<span class="lg">&nbsp;petugas</span>'], ['kapal', '<span class="lg">Data kapal</span><span class="sh">Kapal</span>']].map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button>`;
+// Di layar sempit menu ini dilipat jadi tombol hamburger yang membuka lembar menu (supMenu).
+const SUPNAV = [['dashboard', 'Dashboard', 'grid'], ['penugasan', 'Penugasan petugas', 'users'], ['kapal', 'Data kapal', 'anchor'], ['checkpoint', 'Checkpoint', 'pin']];
+const supRight = cur => `<nav class="supnav">${SUPNAV.map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost supapp" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib supout" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button><button type="button" class="ib suphb" data-act="supMenu" aria-label="Buka menu supervisor" aria-haspopup="dialog">${ic('menu', 24)}</button>`;
+function supMenu() {
+  const m = $('#menu'), cur = route().r;
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Menu supervisor</b><small>SmartPatrol OPR</small></div><div class="supm">
+${SUPNAV.map(([k, l, i]) => `<button type="button" class="mi" data-act="supGo" data-h="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${ic(i)}${l}</button>`).join('')}
+<button type="button" class="mi" data-act="supGo" data-h="${me ? '#/home' : '#/pilih'}">${ic('user')}Aplikasi petugas</button>
+<button type="button" class="mi danger" data-act="supOutM">${ic('logout')}Keluar dari dashboard</button></div>
+<button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
+  m.showModal();
+}
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
 // Bulan lalu hanya bisa dilihat. Bulan berjalan dan bulan depan bisa diubah; "Kosongkan semua" hanya untuk bulan perencanaan.
@@ -1135,6 +1169,84 @@ function hapusKapal(id) {
   KAPAL.splice(KAPAL.indexOf(k), 1); simpanKapal(); render(); toast(`${k.nama} dihapus`);
 }
 
+/* ---------- Tampilan: checkpoint patroli (supervisor) ---------- */
+const KOND = { '': 'Selalu', s: 'Hanya saat sandar', m: 'Hanya shift malam' };
+function vCheckpoint() {
+  const nb = TITIK.reduce((n, T) => n + T.items.length, 0);
+  const card = (T, i) => `<article class="cp"><div class="cp-h"><span class="cp-n">${i + 1}</span><div class="cp-t"><b>${esc(T.nama)}</b>${T.isps ? `<small>${esc(T.isps)}</small>` : ''}</div>${T.cctv ? '<span class="pill">CCTV</span>' : ''}</div>
+<ol class="cp-items">${T.items.map(([, l, c]) => `<li><span>${esc(l)}</span>${c ? `<i class="cp-tag">${KOND[c]}</i>` : ''}</li>`).join('')}</ol>
+<div class="cp-act"><span class="cp-mv"><button type="button" class="ib" data-act="cpMove" data-i="${i}" data-d="-1"${i ? '' : ' disabled'} aria-label="Naikkan urutan ${esc(T.nama)}">${ic('up', 20)}</button><button type="button" class="ib" data-act="cpMove" data-i="${i}" data-d="1"${i < NT() - 1 ? '' : ' disabled'} aria-label="Turunkan urutan ${esc(T.nama)}"><span class="flip">${ic('up', 20)}</span></button></span>
+<button type="button" class="btn sm ghost" data-act="cpEdit" data-k="${T.key}">${ic('edit', 18)} Ubah</button><button type="button" class="btn sm ghost danger" data-act="cpDel" data-k="${T.key}">${ic('trash', 18)} Hapus</button></div></article>`;
+  return {
+    wide: true, cls: 'dash pg', title: 'Checkpoint', sub: 'Supervisor', right: supRight('checkpoint'),
+    body: `<section class="pg-h"><div><p class="eyebrow">${ic('pin', 16)} Patroli rutin</p><h1>Checkpoint patroli</h1><p>Atur titik yang diperiksa petugas saat patroli rutin beserta daftar periksanya. Urutan di sini sama dengan urutan di aplikasi petugas.</p></div>
+<button type="button" class="btn primary kp-add" data-act="cpAdd">${ic('plus', 20)} Tambah checkpoint</button></section>
+<div class="cp-map">${shipSVG({}, null, {})}</div>
+<div class="pg-bar"><p><span><b>${NT()}</b> checkpoint</span><span><b>${nb}</b> butir periksa</span></p></div>
+<div class="cp-list">${TITIK.map(card).join('')}</div>
+<p class="note">Prototipe: checkpoint tersimpan di perangkat ini. Laporan yang sudah dikirim tetap memakai daftar periksa saat laporan itu dibuat.</p>`,
+  };
+}
+// Lembar tambah / ubah checkpoint. v = isian terakhir (saat ada kesalahan / tambah butir), supaya ketikan tidak hilang.
+function cpSheet(key, err = '', v = null) {
+  const T = TITIK.find(x => x.key === key), m = $('#menu');
+  const d = v || (T ? { nama: T.nama, isps: T.isps || '', cctv: !!T.cctv, pos: T.pos || null, items: T.items.map(([k, l, c]) => [k, l, c || '']) } : { nama: '', isps: '', cctv: false, pos: null, items: [['', '', '']] });
+  const lain = TITIK.filter(x => x.key !== key).map(x => { const [px, py, ly] = x.pos || [180, 80, 56]; return `<g class="cp-o"><circle cx="${px}" cy="${py}" r="7"/><text x="${px}" y="${ly}">${esc(x.nama)}</text></g>`; }).join('');
+  const [x, y, ly] = d.pos || [];
+  const me1 = d.pos ? `<g class="cp-me"><circle class="ring" cx="${x}" cy="${y}" r="14"/><circle cx="${x}" cy="${y}" r="9.5"/><text x="${x}" y="${ly}">${esc(d.nama || 'Checkpoint baru')}</text></g>` : '';
+  const row = ([k, l, c], i, a) => `<li data-k="${esc(k)}"><span class="kr-n">${i + 1}</span><div class="cp-ef"><input name="butir" id="cp-b-${i}" value="${esc(l)}" autocomplete="off" placeholder="Contoh: Pintu tertutup dan terkunci" aria-label="Butir periksa ke-${i + 1}"><select name="kond" aria-label="Kapan butir ke-${i + 1} diperiksa">${Object.entries(KOND).map(([kv, kl]) => `<option value="${kv}"${kv === c ? ' selected' : ''}>${kl}</option>`).join('')}</select><span class="cp-eb"><button type="button" class="kr-x" data-act="cpItemMove" data-i="${i}" data-d="-1"${i ? '' : ' disabled'} aria-label="Naikkan butir ke-${i + 1}">${ic('up', 18)}</button><button type="button" class="kr-x" data-act="cpItemDel" data-i="${i}"${a.length > 1 ? '' : ' disabled'} aria-label="Hapus butir ke-${i + 1}">${ic('x', 18)}</button></span></div></li>`;
+  m.innerHTML = `<div class="grab"></div><form class="kform cpform" data-form="cp" data-k="${T ? T.key : ''}" novalidate>
+<div class="sheet-h"><b>${T ? 'Ubah checkpoint' : 'Tambah checkpoint'}</b><small>${T ? esc(T.nama) : 'Checkpoint baru langsung muncul di patroli rutin petugas.'}</small></div>
+${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
+<div class="fld"><label class="lbl" for="cp-nama">Nama checkpoint <b class="req">*</b></label><input id="cp-nama" name="nama" value="${esc(d.nama)}" maxlength="24" autocomplete="off" placeholder="Contoh: Buritan"><small>Maksimal 24 huruf, tampil di denah kapal.</small></div>
+<div class="fld"><label class="lbl" for="cp-isps">Keterangan / acuan ISPS</label><input id="cp-isps" name="isps" value="${esc(d.isps)}" autocomplete="off" placeholder="Contoh: Area terbatas ∙ ISPS A/7.2.4"></div>
+<div class="fld"><span class="lbl" id="cp-pos-l">Posisi di denah kapal <b class="req">*</b></span>
+<input type="hidden" name="pos" value="${d.pos ? d.pos.join(',') : ''}">
+<div class="cp-pick${d.pos ? '' : ' none'}"><svg class="ship cp-pos" id="cp-pos" viewBox="0 0 360 160" role="img" aria-labelledby="cp-pos-l">${BP_FRAME}${shipBody()}${lain}${me1}</svg></div>
+<small>${d.pos ? 'Ketuk denah lagi untuk memindahkan titik.' : 'Ketuk denah untuk menaruh titik checkpoint.'}</small></div>
+<label class="cp-cb"><input type="checkbox" name="cctv"${d.cctv ? ' checked' : ''}><span><b>Titik monitor CCTV</b><small>Petugas mengisi jumlah kamera total dan yang menyala.</small></span></label>
+<div class="fld"><span class="lbl" id="cp-el-l">Daftar periksa <b class="req">*</b></span><ol class="krute cp-el" aria-labelledby="cp-el-l">${d.items.map(row).join('')}</ol>
+<button type="button" class="btn sm ghost kr-add" data-act="cpItemAdd">${ic('plus', 18)} Tambah butir</button><small>Petugas menjawab tiap butir dengan Sesuai atau Tidak. "Tidak" menjadi temuan.</small></div>
+<div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="submit" class="btn primary grow">${ic('check', 18)} ${T ? 'Simpan perubahan' : 'Tambah checkpoint'}</button></div></form>`;
+  if (!m.open) m.showModal();
+}
+const bacaCp = form => ({
+  nama: rapi(form.elements.nama.value), isps: rapi(form.elements.isps.value), cctv: form.elements.cctv.checked,
+  pos: form.elements.pos.value ? form.elements.pos.value.split(',').map(Number) : null,
+  items: [...form.querySelectorAll('.cp-el li')].map(li => [li.dataset.k, rapi(li.querySelector('input').value), li.querySelector('select').value]),
+});
+function ubahCp(fn) { const form = $('.cpform'); if (!form) return; const v = bacaCp(form); fn(v); cpSheet(form.dataset.k, '', v); }
+// Ketuk denah di lembar checkpoint → taruh titik di posisi itu (label di atas titik bila di sisi kiri kapal, di bawah bila di sisi kanan).
+document.addEventListener('click', e => {
+  const sv = e.target.closest?.('#cp-pos'); if (!sv) return;
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(sv.getScreenCTM().inverse());
+  const x = Math.round(Math.min(340, Math.max(34, pt.x))), y = Math.round(Math.min(114, Math.max(46, pt.y)));
+  ubahCp(v => { v.pos = [x, y, y <= 80 ? Math.max(16, y - 24) : Math.min(150, y + 28)]; });
+});
+function simpanCpForm(form) {
+  const key = form.dataset.k, v = bacaCp(form), isi = v.items.filter(([, l]) => l);
+  const lain = TITIK.filter(x => x.key !== key), dobel = isi.findIndex(([, l], i) => isi.findIndex(([, m]) => m.toLowerCase() === l.toLowerCase()) !== i);
+  const err = v.nama.length < 3 ? ['cp-nama', 'Nama checkpoint minimal 3 huruf.']
+    : lain.some(x => x.nama.toLowerCase() === v.nama.toLowerCase()) ? ['cp-nama', `Checkpoint bernama ${v.nama} sudah ada.`]
+    : !v.pos ? ['cp-nama', 'Ketuk denah kapal untuk menaruh posisi checkpoint.']
+    : !isi.length ? ['cp-b-0', 'Isi minimal 1 butir daftar periksa.']
+    : dobel > -1 ? [`cp-b-${v.items.indexOf(isi[dobel])}`, `Butir "${isi[dobel][1]}" tertulis dua kali.`]
+    : null;
+  if (err) { cpSheet(key, err[1], v); return $(`#${err[0]}`)?.focus(); }
+  const stamp = Date.now().toString(36);
+  const items = isi.map(([k, l, c], i) => (c ? [k || `b${stamp}${i}`, l, c] : [k || `b${stamp}${i}`, l]));
+  const T = TITIK.find(x => x.key === key), data = { nama: v.nama, isps: v.isps, pos: v.pos, items };
+  if (T) { Object.assign(T, data); if (v.cctv) T.cctv = true; else Reflect.deleteProperty(T, 'cctv'); }
+  else TITIK.push({ key: 'c' + stamp, ...data, ...(v.cctv ? { cctv: true } : {}) });
+  simpanTitik(); $('#menu').close(); render(); toast(T ? `Checkpoint ${v.nama} disimpan` : `Checkpoint ${v.nama} ditambahkan`);
+}
+function hapusCp(key) {
+  const T = TITIK.find(x => x.key === key); if (!T) return;
+  if (NT() === 1) return toast('Minimal harus ada satu checkpoint.');
+  if (!confirm(`Hapus checkpoint ${T.nama}?\n\nPetugas tidak lagi memeriksa titik ini. Isian draf yang belum dikirim untuk titik ini ikut hilang. Laporan yang sudah dikirim tetap tersimpan.`)) return;
+  TITIK.splice(TITIK.indexOf(T), 1); simpanTitik(); render(); toast(`Checkpoint ${T.nama} dihapus`);
+}
+
 // Kunci dashboard supervisor. Hanya hash SHA-256 password yang disimpan di kode.
 // Catatan: ini penghalang di sisi HP saja. Untuk pemakaian resmi, kunci data di server (mis. Supabase Auth).
 const SUP_HASH = '8ea2a5e5c0baa0a0a6ca5ae889f9ccf34b533712cead4e49436e3d825c87cae1';
@@ -1154,6 +1266,7 @@ ${supErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(supErr)}</p>`
 });
 document.addEventListener('submit', async e => {
   if (e.target.dataset.form === 'kapal') { e.preventDefault(); return simpanKapalForm(e.target); }
+  if (e.target.dataset.form === 'cp') { e.preventDefault(); return simpanCpForm(e.target); }
   if (e.target.dataset.form === 'petugas') {
     e.preventDefault();
     const nama = $('#pgNama').value.trim().replace(/\s+/g, ' '), nip = $('#pgNip').value.trim().toUpperCase() || nipBaru();
@@ -1176,7 +1289,7 @@ document.addEventListener('submit', async e => {
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'Aktivitas', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
 const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vMulai, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail };
-const SUP = { dashboard: vDashboard, penugasan: vPenugasan, kapal: vKapal };
+const SUP = { dashboard: vDashboard, penugasan: vPenugasan, kapal: vKapal, checkpoint: vCheckpoint };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
@@ -1226,6 +1339,16 @@ const ACT = {
   masuk: () => { me = asMe(PETUGAS.find(p => p.id === pickId)); if (!me?.kapal) { me = null; return toast('Petugas ini off duty bulan ini.'); } LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`); },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
   ganti: () => { $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = me?.nama || ''; me = null; F = null; go('#/pilih'); },
+  supMenu,
+  supGo: el => { $('#menu').close(); go(el.dataset.h); scrollTo(0, 0); },
+  supOutM: () => { $('#menu').close(); ACT.supOut(); },
+  cpAdd: () => cpSheet(''),
+  cpEdit: el => cpSheet(el.dataset.k),
+  cpDel: el => hapusCp(el.dataset.k),
+  cpMove: el => { const i = +el.dataset.i, j = i + +el.dataset.d; if (j < 0 || j >= NT()) return; [TITIK[i], TITIK[j]] = [TITIK[j], TITIK[i]]; simpanTitik(); render(); toast(`Urutan ${TITIK[j].nama} diubah`); },
+  cpItemAdd: () => { ubahCp(v => v.items.push(['', '', ''])); [...document.querySelectorAll('.cp-el input')].pop()?.focus(); },
+  cpItemDel: el => ubahCp(v => v.items.splice(+el.dataset.i, 1)),
+  cpItemMove: el => ubahCp(v => { const i = +el.dataset.i, j = i + +el.dataset.d; if (j >= 0 && j < v.items.length) [v.items[i], v.items[j]] = [v.items[j], v.items[i]]; }),
   supOut: () => { sessionStorage.removeItem('sp.sup'); render(); toast('Keluar dari dashboard supervisor'); },
   pwShow: el => { const i = $('#pw'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password'); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
@@ -1285,7 +1408,7 @@ document.addEventListener('click', e => {
     else setP(F, ds.chip, getP(F, ds.chip) === ds.val ? '' : ds.val);
     if (ds.chip === 'h.cuaca') F.h.cuacaManual = true;
     // Butir ditandai "Tidak" / temuan lain / kejadian → buka blok 5W 1H dan isi When otomatis.
-    const m = ds.chip.match(/^t\.(\d)\.(?:items\.(\w+)|lain)$/), on = getP(F, ds.chip) === (ds.chip.endsWith('.lain') ? 'ya' : 'tidak');
+    const m = ds.chip.match(/^t\.(\d+)\.(?:items\.(\w+)|lain)$/), on = getP(F, ds.chip) === (ds.chip.endsWith('.lain') ? 'ya' : 'tidak');
     if (m && on) { const k = m[2] || 'lain', tm = F.t[m[1]].tm; seedTm(tm[k] ??= {}); F._open = `t.${m[1]}.tm.${k}`; }
     if (ds.chip === 'd.kejadian' && F.d.kejadian === 'ya') { seedTm(F.d.tm ??= {}); F._open = 'd.tm'; }
     changed(); delete F?._open; return;
@@ -1340,7 +1463,7 @@ document.addEventListener('change', e => {
   if (!e.target.hasAttribute?.('data-re') || !F) return;
   setTimeout(() => {
     // CCTV: butir "Semua kamera menyala" mengikuti jumlah kamera yang diisi.
-    const b = e.target.dataset.bind, c = /^t\.(\d)\.(total|menyala)$/.exec(b);
+    const b = e.target.dataset.bind, c = /^t\.(\d+)\.(total|menyala)$/.exec(b);
     if (c && F.kind === 'rutin') {
       const t = F.t[c[1]];
       if (t.total !== '' && t.menyala !== '') {
