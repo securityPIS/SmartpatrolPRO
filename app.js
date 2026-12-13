@@ -41,6 +41,7 @@ const ICON = {
   moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  edit: '<path d="M4.5 19.5 5.3 15 15.6 4.7a2 2 0 0 1 2.8 0l.9.9a2 2 0 0 1 0 2.8L9 18.7z"/><path d="M13.5 6.8l3.7 3.7"/>',
   dots: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   pin: '<path d="M12 21s-6.5-6-6.5-11.5a6.5 6.5 0 0 1 13 0C18.5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>',
@@ -144,6 +145,12 @@ let env = LS.get('env', null); // { lat, lng, src, tempat, wx:{cuaca,kode,suhu,a
 const kapal = () => KAPAL.find(k => k.id === me?.kapal);
 const shipName = id => KAPAL.find(k => k.id === id)?.nama || '';
 
+/* ---------- Data kapal (dikelola supervisor) ---------- */
+// Daftar kapal yang sudah diubah supervisor disimpan di HP ini dan menggantikan daftar dasar di data.js.
+{ const s = LS.get('kapal', null); if (Array.isArray(s) && s.length) KAPAL.splice(0, KAPAL.length, ...s); }
+const simpanKapal = () => LS.set('kapal', KAPAL);
+const JENIS_KAPAL = ['Oil Tanker', 'Product Tanker', 'Chemical Tanker', 'LPG Carrier', 'Tugboat', 'Barge'];
+
 /* ---------- Penugasan petugas per bulan ---------- */
 // Petugas tambahan dari supervisor digabung ke daftar dasar.
 PETUGAS.push(...LS.get('petugasBaru', []));
@@ -160,10 +167,10 @@ function tugasBulan(m) {
 function aturTugas(m, pid, kid) {
   const map = structuredClone(tugasBulan(m));
   KAPAL.forEach(k => { map[k.id] = (map[k.id] || []).filter(x => x !== pid); });
-  if (kid) map[kid].push(pid);
+  if (kid) (map[kid] ||= []).push(pid);
   const all = LS.get('tugas', {}); all[m] = map; LS.set('tugas', all);
 }
-const kapalOf = (pid, m = bulanKey()) => Object.entries(tugasBulan(m)).find(([, ps]) => ps.includes(pid))?.[0] || null;
+const kapalOf = (pid, m = bulanKey()) => Object.entries(tugasBulan(m)).find(([kid, ps]) => ps.includes(pid) && KAPAL.some(k => k.id === kid))?.[0] || null;
 // Petugas yang masuk selalu memakai kapal dari penugasan bulan berjalan.
 const asMe = p => (p ? { ...p, kapal: kapalOf(p.id) } : null);
 const online =() => navigator.onLine && !LS.get('offline', false);
@@ -969,7 +976,7 @@ function fleet() {
 function findings(fl) {
   const closed = LS.get('closed', []), out = [], since = Date.now() - 3 * 864e5;
   R.filter(r => new Date(r.createdAt) > since).forEach(r => {
-    const k = KAPAL.find(x => x.id === r.kapalId);
+    const k = KAPAL.find(x => x.id === r.kapalId); if (!k) return; // kapal sudah dihapus
     if (r.type === 'rutin') r.data.titik.forEach(t => temuanTitik(t).forEach((x, n) => out.push({ id: `${r.id}:${t.key}:${x.item || n}`, kid: k.id, kapal: k.nama, titik: t.nama, butir: x.lama ? '' : x.butir, uraian: x.apa, siapa: x.siapa, how: x.bagaimana, at: x.kapan ? new Date(x.kapan).toISOString() : r.createdAt })));
     if (r.type === 'aktivitas' && r.data.selesai?.kejadian === 'ya') { const x = r.data.selesai, tm = x.tm || {}; out.push({ id: r.id, kid: k.id, kapal: k.nama, titik: aktNama(r), uraian: tm.apa || x.uraian, siapa: tm.siapa, how: tm.bagaimana, at: tm.kapan ? new Date(tm.kapan).toISOString() : x.at }); }
   });
@@ -1004,7 +1011,7 @@ function vDashboard() {
 }
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
-const supRight = cur => `<nav class="supnav">${[['dashboard', 'Dashboard'], ['penugasan', 'Penugasan petugas']].map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button>`;
+const supRight = cur => `<nav class="supnav">${[['dashboard', 'Dashboard'], ['penugasan', 'Penugasan<span class="lg"> petugas</span>'], ['kapal', '<span class="lg">Data kapal</span><span class="sh">Kapal</span>']].map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button>`;
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
 // Bulan lalu hanya bisa dilihat. Bulan berjalan dan bulan depan bisa diubah; "Kosongkan semua" hanya untuk bulan perencanaan.
@@ -1013,7 +1020,7 @@ const inisial = n => n.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).j
 const pChip = (p, kid, edit) => `<div class="pc"${edit ? ` draggable="true" data-drag="${p.id}"` : ''}><button type="button" class="pc-b" data-act="pgPick" data-p="${p.id}"${edit ? '' : ' disabled'} aria-label="Atur penugasan ${esc(p.nama)}"><i class="av" style="--h:${Math.round(hash01(p.id) * 360)}">${esc(inisial(p.nama))}</i><span><b>${esc(p.nama)}</b><small>${esc(p.nip || '')}</small></span></button>${edit && kid ? `<button type="button" class="pc-x" data-act="pgSet" data-p="${p.id}" data-k="" aria-label="Jadikan ${esc(p.nama)} off duty" title="Jadikan off duty">${ic('x', 16)}</button>` : edit ? `<span class="pc-g" aria-hidden="true">${ic('grip', 16)}</span>` : ''}</div>`;
 function vPenugasan() {
   const m = (pgM ||= bulanKey()), st = bulanStatus(m), edit = st !== 'lalu', map = tugasBulan(m);
-  const on = new Set(Object.values(map).flat()), off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  const on = new Set(KAPAL.flatMap(k => map[k.id] || [])), off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
   const P = id => PETUGAS.find(p => p.id === id), filled = KAPAL.filter(k => map[k.id]?.length).length;
   const q = pgQ.trim().toLowerCase(), ships = KAPAL.filter(k => !q || k.nama.toLowerCase().includes(q));
   const [bl, th] = new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }).split(' ');
@@ -1037,7 +1044,7 @@ ${pgErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(pgErr)}</p>` :
 <label class="lbl" for="pgNama">Nama lengkap <b class="req">*</b></label><input id="pgNama" autocomplete="off" placeholder="Contoh: Fajar Nugroho">
 <label class="lbl" for="pgNip">ID petugas</label><input id="pgNip" autocomplete="off" placeholder="${esc(nipBaru())} (otomatis bila kosong)">
 <button type="submit" class="btn primary">${ic('plus', 18)} Tambah petugas</button></form></aside></div>
-<p class="note">Prototipe: penugasan tersimpan di perangkat ini. Untuk dipakai 20 kapal, simpan penugasan di server supaya HP petugas ikut berubah.</p>`,
+<p class="note">Prototipe: penugasan tersimpan di perangkat ini. Untuk dipakai ${KAPAL.length} kapal, simpan penugasan di server supaya HP petugas ikut berubah.</p>`,
   };
 }
 let pgErr = '';
@@ -1050,6 +1057,69 @@ function pgSetDone(pid, kid) {
   toast(kid ? `${p.nama} ditugaskan ke ${shipName(kid)}` : `${p.nama} jadi off duty`);
 }
 
+/* ---------- Tampilan: data kapal (supervisor) ---------- */
+let kpQ = '';
+const kapalLapor = id => R.filter(r => r.kapalId === id).length;
+function vKapal() {
+  const map = tugasBulan(bulanKey()), q = kpQ.trim().toLowerCase();
+  const list = KAPAL.filter(k => !q || [k.nama, k.jenis, k.imo, k.callsign].some(v => (v || '').toLowerCase().includes(q)));
+  const jenis = [...new Set(KAPAL.map(k => k.jenis))].sort().map(j => `<span><b>${KAPAL.filter(k => k.jenis === j).length}</b> ${esc(j)}</span>`).join('');
+  const none = '<span class="muted">–</span>';
+  const row = k => {
+    const n = (map[k.id] || []).length, r = kapalLapor(k.id);
+    return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="IMO">${k.imo ? esc(k.imo) : none}</td><td data-l="Call sign">${k.callsign ? esc(k.callsign) : none}</td><td data-l="Bendera">${k.bendera ? esc(k.bendera) : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td><td data-l="Laporan">${r || none}</td>
+<td class="kp-act"><button type="button" class="btn sm ghost" data-act="kapalEdit" data-id="${k.id}" aria-label="Ubah ${esc(k.nama)}">${ic('edit', 18)} Ubah</button><button type="button" class="btn sm ghost danger" data-act="kapalDel" data-id="${k.id}" aria-label="Hapus ${esc(k.nama)}">${ic('trash', 18)} Hapus</button></td></tr>`;
+  };
+  return {
+    wide: true, cls: 'dash pg', title: 'Data kapal', sub: 'Supervisor', right: supRight('kapal'),
+    body: `<section class="pg-h"><div><p class="eyebrow">${ic('anchor', 16)} Armada</p><h1>Data kapal</h1><p>Tambah, ubah, atau hapus kapal yang dipantau. Perubahan langsung dipakai di dashboard, penugasan, dan aplikasi petugas.</p></div>
+<button type="button" class="btn primary kp-add" data-act="kapalAdd">${ic('plus', 20)} Tambah kapal</button></section>
+<div class="pg-bar"><p><span><b>${KAPAL.length}</b> kapal</span>${jenis}</p>
+<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari nama, jenis, IMO" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
+<div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>IMO</th><th>Call sign</th><th>Bendera</th><th>Petugas bulan ini</th><th>Laporan</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
+<p class="note">Prototipe: data kapal tersimpan di perangkat ini. Menghapus kapal tidak menghapus laporan lamanya.</p>`,
+  };
+}
+// Lembar tambah / ubah kapal. v = isian terakhir (saat ada kesalahan), supaya ketikan tidak hilang.
+function kapalSheet(id, err = '', v = null) {
+  const k = KAPAL.find(x => x.id === id), d = v || k || { bendera: 'Indonesia' }, m = $('#menu');
+  const f = (key, label, o = {}) => `<div class="fld"><label class="lbl" for="k-${key}">${label}${o.req ? ' <b class="req">*</b>' : ''}</label><input id="k-${key}" name="${key}" value="${esc(d[key] || '')}" autocomplete="off"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.im ? ` inputmode="${o.im}" maxlength="7"` : ''}></div>`;
+  m.innerHTML = `<div class="grab"></div><form class="kform" data-form="kapal" data-id="${k ? k.id : ''}" novalidate>
+<div class="sheet-h"><b>${k ? 'Ubah data kapal' : 'Tambah kapal'}</b><small>${k ? esc(k.nama) : 'Kapal baru langsung muncul di dashboard dan penugasan.'}</small></div>
+${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
+${f('nama', 'Nama kapal', { req: 1, ph: 'Contoh: MT Arunika' })}${f('jenis', 'Jenis kapal', { req: 1, ph: 'Pilih atau ketik jenis', list: 'dl-jenis' })}${dl('dl-jenis', JENIS_KAPAL)}
+<div class="grid2">${f('imo', 'Nomor IMO', { ph: '7 angka', im: 'numeric' })}${f('callsign', 'Call sign', { ph: 'Contoh: PNAB' })}</div>
+${f('bendera', 'Bendera', { ph: 'Contoh: Indonesia' })}
+<div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="submit" class="btn primary grow">${ic('check', 18)} ${k ? 'Simpan perubahan' : 'Tambah kapal'}</button></div></form>`;
+  if (!m.open) m.showModal();
+}
+function simpanKapalForm(form) {
+  const id = form.dataset.id, get = n => form.elements[n].value.trim().replace(/\s+/g, ' ');
+  const v = { nama: get('nama'), jenis: get('jenis'), imo: get('imo'), callsign: get('callsign').toUpperCase(), bendera: get('bendera') };
+  const lain = KAPAL.filter(k => k.id !== id);
+  const err = v.nama.length < 3 ? ['nama', 'Nama kapal minimal 3 huruf.']
+    : lain.some(k => k.nama.toLowerCase() === v.nama.toLowerCase()) ? ['nama', `Kapal bernama ${v.nama} sudah ada.`]
+    : !v.jenis ? ['jenis', 'Jenis kapal belum diisi.']
+    : v.imo && !/^\d{7}$/.test(v.imo) ? ['imo', 'Nomor IMO harus 7 angka.']
+    : v.imo && lain.some(k => k.imo === v.imo) ? ['imo', `Nomor IMO ${v.imo} sudah dipakai kapal lain.`]
+    : null;
+  if (err) { kapalSheet(id, err[1], v); return $(`#k-${err[0]}`)?.focus(); }
+  const k = KAPAL.find(x => x.id === id);
+  if (k) Object.assign(k, v); else KAPAL.push({ id: 'k' + Date.now().toString(36), ...v });
+  simpanKapal(); $('#menu').close(); render(); toast(k ? `Data ${v.nama} disimpan` : `${v.nama} ditambahkan`);
+}
+function hapusKapal(id) {
+  const k = KAPAL.find(x => x.id === id); if (!k) return;
+  if (KAPAL.length === 1) return toast('Minimal harus ada satu kapal.');
+  const cur = bulanKey(), n = (tugasBulan(cur)[id] || []).length, r = kapalLapor(id);
+  if (!confirm(`Hapus ${k.nama} dari daftar kapal?${n ? `\n\n${n} petugas yang ditugaskan di kapal ini jadi off duty.` : ''}${r ? `\n\n${r} laporan lama kapal ini tetap tersimpan.` : ''}`)) return;
+  // Bulan berjalan dan bulan depan: petugas di kapal ini jadi off duty. Bulan lalu tidak diubah.
+  const all = LS.get('tugas', {}); all[cur] = structuredClone(tugasBulan(cur));
+  Object.keys(all).forEach(m => { if (m >= cur) delete all[m][id]; });
+  LS.set('tugas', all);
+  KAPAL.splice(KAPAL.indexOf(k), 1); simpanKapal(); render(); toast(`${k.nama} dihapus`);
+}
+
 // Kunci dashboard supervisor. Hanya hash SHA-256 password yang disimpan di kode.
 // Catatan: ini penghalang di sisi HP saja. Untuk pemakaian resmi, kunci data di server (mis. Supabase Auth).
 const SUP_HASH = '8ea2a5e5c0baa0a0a6ca5ae889f9ccf34b533712cead4e49436e3d825c87cae1';
@@ -1058,7 +1128,7 @@ let supErr = '';
 const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const vSupLogin = () => ({
   nav: false, top: '',
-  body: `<section class="hero login"><div class="brand"><img class="logo" src="logo.svg" alt="" width="44" height="44">SmartPatrol OPR<button type="button" class="ib" data-act="theme" style="margin-left:auto" aria-label="Ganti tema">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button></div>${shipSVG({}, null, { bare: 1 })}<h1>Dashboard supervisor</h1><p>Pantau kepatuhan patroli dan temuan dari 20 kapal.</p></section>
+  body: `<section class="hero login"><div class="brand"><img class="logo" src="logo.svg" alt="" width="44" height="44">SmartPatrol OPR<button type="button" class="ib" data-act="theme" style="margin-left:auto" aria-label="Ganti tema">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button></div>${shipSVG({}, null, { bare: 1 })}<h1>Dashboard supervisor</h1><p>Pantau kepatuhan patroli dan temuan dari ${KAPAL.length} kapal.</p></section>
 <form class="login-card" data-form="sup" novalidate>
 <label class="lbl" for="pw">Password supervisor</label>
 <div class="pw-f">${ic('lock')}<input id="pw" type="password" autocomplete="current-password" placeholder="Masukkan password" required><button type="button" class="caret" data-act="pwShow" aria-label="Tampilkan password">${ic('eye')}</button></div>
@@ -1068,6 +1138,7 @@ ${supErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(supErr)}</p>`
 <p class="foot"><a href="${me ? '#/home' : '#/pilih'}">${ic('back', 18)} Kembali ke aplikasi petugas</a></p>`,
 });
 document.addEventListener('submit', async e => {
+  if (e.target.dataset.form === 'kapal') { e.preventDefault(); return simpanKapalForm(e.target); }
   if (e.target.dataset.form === 'petugas') {
     e.preventDefault();
     const nama = $('#pgNama').value.trim().replace(/\s+/g, ' '), nip = $('#pgNip').value.trim().toUpperCase() || nipBaru();
@@ -1090,6 +1161,7 @@ document.addEventListener('submit', async e => {
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'Aktivitas', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
 const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vMulai, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail };
+const SUP = { dashboard: vDashboard, penugasan: vPenugasan, kapal: vKapal };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
@@ -1099,12 +1171,14 @@ function top(v) {
 }
 function render() {
   const { r, a } = route();
-  const v = r === 'dashboard' || r === 'penugasan' ? (supOk() ? (r === 'penugasan' ? vPenugasan() : vDashboard()) : vSupLogin()) : !me ? vPilih() : (VIEWS[r] || vHome)(...a);
+  // Kapal petugas bisa saja dihapus supervisor: hitung ulang penugasannya, atau kembali ke pilih nama.
+  if (me && !kapal()) { me = asMe(me); if (!me.kapal) { me = null; F = null; } }
+  const v = SUP[r] ? (supOk() ? SUP[r]() : vSupLogin()) : !me ? vPilih() : (VIEWS[r] || vHome)(...a);
   const act = document.activeElement, aid = act && act !== document.body ? act.id : '', caret = act?.selectionStart;
   document.body.classList.toggle('wide', !!v.wide);
   const tab = { mulai: 'aktivitas', selesai: 'aktivitas', sounding: 'dokumen', lop: 'dokumen', doklain: 'dokumen', rutin: 'home', lihat: 'home', detail: 'riwayat' }[r] || r || 'home';
   // Menu bawah tetap tampil di semua halaman petugas; tombol aksi (Kirim/Simpan) duduk tepat di atasnya.
-  const showNav = !!me && r !== 'dashboard' && r !== 'penugasan' && !v.wide;
+  const showNav = !!me && !SUP[r] && !v.wide;
   const nav = showNav ? `<nav class="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(i, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   document.body.classList.toggle('hasnav', showNav);
   document.body.classList.toggle('hasbar', !!v.bar);
@@ -1159,6 +1233,9 @@ const ACT = {
     const all = LS.get('tugas', {}); all[pgM] = Object.fromEntries(KAPAL.map(k => [k.id, []])); LS.set('tugas', all); render(); toast('Penugasan bulan ini dikosongkan');
   },
   pgSet: el => pgSetDone(el.dataset.p, el.dataset.k),
+  kapalAdd: () => kapalSheet(''),
+  kapalEdit: el => kapalSheet(el.dataset.id),
+  kapalDel: el => hapusKapal(el.dataset.id),
   pgAdd: el => {
     const kid = el.dataset.k, map = tugasBulan(pgM), on = new Set(Object.values(map).flat());
     const off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
@@ -1208,6 +1285,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
+  if (el.id === 'kpq') { kpQ = el.value; return render(); }
   if (el.id === 'q') { Q = el.value; if (pickId && PETUGAS.find(p => p.id === pickId)?.nama !== Q) { pickId = null; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
 });

@@ -1,5 +1,5 @@
 ﻿// Network-first: selalu ambil versi terbaru saat ada sinyal, pakai cache saat offline.
-const C = 'sp-opr-v8';
+const C = 'sp-opr-v9';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(ASSETS))); self.skipWaiting(); });

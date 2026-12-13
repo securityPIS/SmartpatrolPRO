@@ -559,3 +559,22 @@ a.rs:active{transform:scale(.98)}
 .mi[aria-current]{opacity:.5}
 .mi span{display:flex;flex-direction:column;line-height:1.25}
 .mi span small{font-weight:500}
+/* Data kapal (supervisor) */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.kp-add{flex:none}
+.kp-list{padding:16px max(4vw,16px) 0}
+.kp-act{text-align:right;white-space:nowrap}
+.kp-act .btn{margin-left:6px}
+.kform .fld{margin:12px 0}
+.kform .pw-err{margin:4px 0 0}
+.kform .row-btns{margin:18px 0 0}
+@media(max-width:640px){
+  .kp-list{padding-inline:0}
+  .kp-list .tw{border-radius:0;border-inline:0}
+  .stack td.kp-act{padding:10px 0 2px;text-align:left;display:flex;gap:8px}
+  .kp-act .btn{margin:0;flex:1}
+}
+.pg-h .kp-add{background:#fff;color:var(--band)}
+.supnav .sh{display:none}
+@media(max-width:720px){.supnav .lg{display:none}.supnav .sh{display:inline}}
+@media(max-width:560px){body.wide .top .tt{display:none}.supnav{margin-right:auto;min-width:0;overflow-x:auto}}
