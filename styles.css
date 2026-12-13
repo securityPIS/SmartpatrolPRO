@@ -181,6 +181,8 @@ button.slot{text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%
 .fld>label,.lbl{font-weight:700;font-size:15px}
 .req{color:var(--bad);font-weight:800}
 .fld small{color:var(--muted);font-size:14px}
+.fld small.warn{display:flex;align-items:center;gap:6px;color:var(--warn);font-weight:600}
+.fld small.warn svg{flex:none}
 input,select,textarea{width:100%;font:inherit;font-size:16px;font-weight:500;min-height:52px;padding:12px 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);-webkit-appearance:none;appearance:none}
 textarea{min-height:96px;resize:vertical}
 select{padding-right:40px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 21px) 52%,calc(100% - 15px) 52%;background-size:6px 6px;background-repeat:no-repeat}
