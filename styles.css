@@ -240,6 +240,8 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8;font-weig
 /* Langkah patroli */
 .st{font-size:36px;margin:12px 0 4px}
 .mini,.sum{margin:0 -16px;padding:2px 8px;background:var(--band)}
+/* Denah di awal halaman menempel ke topbar (tanpa celah putih padding main). */
+main>.mini:first-child{margin-top:-16px}
 .gps{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:14px;color:var(--muted);text-decoration:none}
 .gps[href]{min-height:44px}
 .gps-m{display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px}

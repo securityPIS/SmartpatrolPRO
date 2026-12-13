@@ -613,7 +613,7 @@ function errRutin(st) {
 function stepHeader(si, late) {
   const h = F.h;
   const auto = env?.wx && !h.cuacaManual && h.cuaca === env.wx.cuaca;
-  return `<div class="mini">${shipSVG(allStates(), null, { sm: 1 })}</div><h2 class="st">Kondisi saat patroli</h2>${gpsChip()}
+  return `<div class="mini">${shipSVG(allStates(), null, { sm: 1, nav: 1 })}</div><h2 class="st">Kondisi saat patroli</h2>${gpsChip()}
 ${late ? `<div class="callout warn">Waktu patroli ${si.label} (${win(si)}) sudah lewat. Laporan akan ditandai terlambat.</div>` : ''}
 ${envCard()}
 ${fld('Kondisi kapal', chips('h.kondisi', ['Berlayar', 'Labuh Jangkar', 'Sandar'], h.kondisi), { req: 1 })}
@@ -621,9 +621,10 @@ ${fld('Security level (ISPS)', `<div class="seclv">${[1, 2, 3].map(n => `<button
 ${fi('Lokasi', 'h.lokasi', h.lokasi, { req: 1, list: 'dl-pel', ph: h.kondisi === 'Berlayar' ? 'Nama perairan atau posisi' : 'Pelabuhan / terminal', hint: env?.tempat ? `Terisi otomatis dari ${env.src === 'gps' ? 'GPS' : 'perkiraan lokasi jaringan'}. Ganti dengan nama pelabuhan atau terminal bila perlu.` : '' })}${dl('dl-pel', PELABUHAN)}
 ${fld('Cuaca', chips('h.cuaca', ['Cerah', 'Berawan', 'Hujan', 'Badai'], h.cuaca), { req: 1, hint: auto ? 'Terisi otomatis dari Open-Meteo. Ubah bila berbeda dengan kondisi di lapangan.' : '' })}`;
 }
-function stepTitik(i) {
+// nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
+function stepTitik(i, nav = {}) {
   const T = TITIK[i], t = F.t[i], st = statusTitik(i), p = `t.${i}`, where = whereOf(i);
-  let h = `<div class="mini">${shipSVG(allStates(), T.key, { sm: 1 })}</div><h2 class="st">${T.nama}</h2><p class="isps">${ic('shield', 15)}${esc(T.isps)}</p>${gpsChip()}`;
+  let h = `<div class="mini">${shipSVG(allStates(), T.key, { sm: 1, nav: 1, ...nav })}</div><h2 class="st">${T.nama}</h2><p class="isps">${ic('shield', 15)}${esc(T.isps)}</p>${gpsChip()}`;
   if (T.cctv) h += `<div class="grid2">${fi('Jumlah kamera total', `${p}.total`, t.total, { req: 1, type: 'number', re: 1 })}${fi('Kamera menyala', `${p}.menyala`, t.menyala, { req: 1, type: 'number', re: 1 })}</div>`;
   const list = itemsOf(T);
   const filled = list.filter(([k]) => t.items[k]).length;
@@ -678,8 +679,8 @@ function vLihat(key, tanggal, step) {
   const body = withF(d, () => {
     const isi = stepState(st, d);
     let h;
-    if (st === 0) h = isi ? `<div class="mini">${shipSVG(allStates(), null, { sm: 1 })}</div><h2 class="st">Kondisi saat patroli</h2><dl class="kv"><dt>Kondisi kapal</dt><dd>${esc(d.h.kondisi) || '–'}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd><dt>Lokasi</dt><dd>${esc(d.h.lokasi) || '–'}</dd><dt>Cuaca</dt><dd>${esc(d.h.cuaca) || '–'}</dd></dl>` : kosong('Kondisi tidak diisi');
-    else if (st <= 5) h = isi ? `<fieldset class="ro" disabled>${stepTitik(st - 1)}</fieldset>` : kosong(`${names[st]} tidak diperiksa`);
+    if (st === 0) h = isi ? `<div class="mini">${shipSVG(allStates(), null, { sm: 1, nav: 1, shift: key, lihat: tanggal })}</div><h2 class="st">Kondisi saat patroli</h2><dl class="kv"><dt>Kondisi kapal</dt><dd>${esc(d.h.kondisi) || '–'}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd><dt>Lokasi</dt><dd>${esc(d.h.lokasi) || '–'}</dd><dt>Cuaca</dt><dd>${esc(d.h.cuaca) || '–'}</dd></dl>` : kosong('Kondisi tidak diisi');
+    else if (st <= 5) h = isi ? `<fieldset class="ro" disabled>${stepTitik(st - 1, { shift: key, lihat: tanggal })}</fieldset>` : kosong(`${names[st]} tidak diperiksa`);
     else h = `<h2 class="st">Ringkasan</h2><div class="sum">${shipSVG(allStates(), null, { nav: 1, shift: key, lihat: tanggal })}</div><dl class="kv"><dt>Shift</dt><dd>${si.label} ∙ ${tgl(fromYmd(tanggal))} ∙ <span class="pill bad">Tidak dikirim</span></dd><dt>Kondisi</dt><dd>${esc(d.h.kondisi) || '–'}${d.h.lokasi ? ` ∙ ${esc(d.h.lokasi)}` : ''}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd></dl>
 <ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1, d); return `<li><a href="#/lihat/${key}/${tanggal}/${i + 1}"><span>${T.nama}</span><small>${d.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : s === 'isi' ? 'Belum lengkap' : 'Tidak diperiksa'}</span>${ic('chev', 16)}</a></li>`; }).join('')}</ul>`;
     return `<p class="callout">${ic('lock', 16)} ${si.label} (${win(si)}) sudah terlewat. Isian hanya bisa dilihat, tidak bisa diubah.</p>${h}`;
