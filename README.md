@@ -1,0 +1,53 @@
+# SmartPatrol OPR (prototipe)
+
+Aplikasi web (PWA) pelaporan pengamanan kapal: patroli rutin 2× sehari, aktivitas kapal, laporan sounding, dan Letter of Protest, plus dashboard supervisor.
+
+## Menjalankan
+
+```
+node serve.js
+```
+
+Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi-Fi), lalu "Tambahkan ke layar utama".
+
+## Isi folder
+
+| Berkas | Fungsi |
+|---|---|
+| `index.html` | Kerangka halaman |
+| `styles.css` | Tampilan (mode terang default, mode gelap lewat tombol di header) |
+| `app.js` | Semua layar, validasi, penyimpanan offline, simulasi kirim |
+| `data.js` | Data dasar: kapal, petugas, pelabuhan, kategori (isinya contoh) |
+| `sw.js`, `manifest.webmanifest`, `icon.svg` | Supaya bisa dipasang dan dibuka tanpa sinyal |
+
+## Lokasi dan cuaca otomatis (gratis, tanpa API key)
+
+- Nama tempat: BigDataCloud `reverse-geocode-client`. Kalau GPS HP mati, posisi diperkirakan dari jaringan dan ditandai "perkiraan jaringan".
+- Cuaca, suhu, dan angin: Open-Meteo. Tinggi gelombang: Open-Meteo Marine (kosong kalau posisi di darat).
+- Tanpa internet: dipakai data terakhir yang tersimpan, atau petugas mengisi sendiri.
+- Koordinat kapal dikirim ke kedua layanan ini saat mengambil data. Pastikan hal ini disetujui IT/HSSE sebelum dipakai resmi.
+
+## Dashboard supervisor
+
+- Dikunci dengan password. Di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Untuk mengganti password, hitung hash baru lalu ganti nilainya.
+- Sesi supervisor berakhir saat tab browser ditutup, atau lewat tombol keluar di pojok kanan atas.
+- Ini penghalang di sisi HP saja: data tetap tersimpan di perangkat. Untuk pemakaian resmi, kunci datanya di server (mis. Supabase Auth + Row Level Security).
+
+## Shift dan penugasan
+
+- Shift 1: 06.00–18.00. Shift 2: 18.00–06.00 (tanggal shift = tanggal mulai). Shift yang sudah lewat terkunci: isian yang sempat disimpan hanya bisa dilihat.
+- Halaman **Penugasan petugas** (supervisor) mengatur petugas di tiap kapal per bulan. Bulan tanpa data meneruskan susunan bulan sebelumnya. Bulan lalu hanya bisa dilihat; "Kosongkan semua" hanya untuk bulan perencanaan.
+- Petugas yang off duty bulan berjalan tidak bisa masuk. Petugas baru dari form supervisor masuk ke daftar off duty.
+- Prototipe: penugasan dan petugas baru tersimpan di perangkat supervisor saja. Untuk 20 kapal, simpan di server supaya HP petugas ikut berubah.
+
+## Batasan prototipe
+
+- Laporan disimpan di HP (IndexedDB). "Terkirim" masih simulasi; belum ada server.
+- Dashboard memakai data contoh untuk kapal yang belum punya laporan di perangkat ini.
+- Notifikasi Telegram, scan QR di titik patroli, dan arsip foto ke cloud belum dibuat.
+
+## Langkah berikutnya
+
+1. Supabase: tabel `laporan`, `aktivitas`, `dokumen`; foto ke Cloudflare R2.
+2. Ganti fungsi `sync()` di `app.js` dengan unggah sungguhan.
+3. Bot Telegram untuk temuan Darurat, LOP, dan kapal yang belum lapor.
