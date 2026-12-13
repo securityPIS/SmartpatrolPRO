@@ -578,3 +578,15 @@ a.rs:active{transform:scale(.98)}
 .supnav .sh{display:none}
 @media(max-width:720px){.supnav .lg{display:none}.supnav .sh{display:inline}}
 @media(max-width:560px){body.wide .top .tt{display:none}.supnav{margin-right:auto;min-width:0;overflow-x:auto}}
+
+/* Rute kapal: daftar pelabuhan berurutan */
+.kp-rute{display:block;max-width:34ch;line-height:1.4}
+.kp-rute i{font-style:normal;color:var(--muted)}
+.krute{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.krute li{display:flex;align-items:center;gap:10px}
+.kr-n{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--surface2);border:1.5px solid var(--line);font:800 14px/1 var(--head);font-variant-numeric:tabular-nums}
+.krute li:first-child .kr-n,.krute li:last-child .kr-n{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.krute input{flex:1;min-width:0}
+.kr-x{width:44px;height:44px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:var(--muted)}
+@media(hover:hover) and (pointer:fine){.kr-x:hover{color:var(--bad);background:var(--badsoft)}}
+.kr-add{align-self:flex-start;margin-left:38px}

@@ -1011,7 +1011,7 @@ function vDashboard() {
 }
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
-const supRight = cur => `<nav class="supnav">${[['dashboard', 'Dashboard'], ['penugasan', 'Penugasan<span class="lg"> petugas</span>'], ['kapal', '<span class="lg">Data kapal</span><span class="sh">Kapal</span>']].map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button>`;
+const supRight = cur => `<nav class="supnav">${[['dashboard', 'Dashboard'], ['penugasan', 'Penugasan<span class="lg">&nbsp;petugas</span>'], ['kapal', '<span class="lg">Data kapal</span><span class="sh">Kapal</span>']].map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button>`;
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
 // Bulan lalu hanya bisa dilihat. Bulan berjalan dan bulan depan bisa diubah; "Kosongkan semua" hanya untuk bulan perencanaan.
@@ -1062,12 +1062,12 @@ let kpQ = '';
 const kapalLapor = id => R.filter(r => r.kapalId === id).length;
 function vKapal() {
   const map = tugasBulan(bulanKey()), q = kpQ.trim().toLowerCase();
-  const list = KAPAL.filter(k => !q || [k.nama, k.jenis, k.imo, k.callsign].some(v => (v || '').toLowerCase().includes(q)));
+  const list = KAPAL.filter(k => !q || [k.nama, k.jenis, k.imo, k.callsign, ...(k.rute || [])].some(v => (v || '').toLowerCase().includes(q)));
   const jenis = [...new Set(KAPAL.map(k => k.jenis))].sort().map(j => `<span><b>${KAPAL.filter(k => k.jenis === j).length}</b> ${esc(j)}</span>`).join('');
   const none = '<span class="muted">–</span>';
   const row = k => {
     const n = (map[k.id] || []).length, r = kapalLapor(k.id);
-    return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="IMO">${k.imo ? esc(k.imo) : none}</td><td data-l="Call sign">${k.callsign ? esc(k.callsign) : none}</td><td data-l="Bendera">${k.bendera ? esc(k.bendera) : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td><td data-l="Laporan">${r || none}</td>
+    return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="IMO">${k.imo ? esc(k.imo) : none}</td><td data-l="Call sign">${k.callsign ? esc(k.callsign) : none}</td><td data-l="Rute">${k.rute?.length ? `<span class="kp-rute">${k.rute.map(esc).join('<i> → </i>')}</span>` : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td><td data-l="Laporan">${r || none}</td>
 <td class="kp-act"><button type="button" class="btn sm ghost" data-act="kapalEdit" data-id="${k.id}" aria-label="Ubah ${esc(k.nama)}">${ic('edit', 18)} Ubah</button><button type="button" class="btn sm ghost danger" data-act="kapalDel" data-id="${k.id}" aria-label="Hapus ${esc(k.nama)}">${ic('trash', 18)} Hapus</button></td></tr>`;
   };
   return {
@@ -1075,37 +1075,52 @@ function vKapal() {
     body: `<section class="pg-h"><div><p class="eyebrow">${ic('anchor', 16)} Armada</p><h1>Data kapal</h1><p>Tambah, ubah, atau hapus kapal yang dipantau. Perubahan langsung dipakai di dashboard, penugasan, dan aplikasi petugas.</p></div>
 <button type="button" class="btn primary kp-add" data-act="kapalAdd">${ic('plus', 20)} Tambah kapal</button></section>
 <div class="pg-bar"><p><span><b>${KAPAL.length}</b> kapal</span>${jenis}</p>
-<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari nama, jenis, IMO" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
-<div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>IMO</th><th>Call sign</th><th>Bendera</th><th>Petugas bulan ini</th><th>Laporan</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
+<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari kapal, IMO, atau pelabuhan" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
+<div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>IMO</th><th>Call sign</th><th>Rute</th><th>Petugas bulan ini</th><th>Laporan</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
 <p class="note">Prototipe: data kapal tersimpan di perangkat ini. Menghapus kapal tidak menghapus laporan lamanya.</p>`,
   };
 }
 // Lembar tambah / ubah kapal. v = isian terakhir (saat ada kesalahan), supaya ketikan tidak hilang.
 function kapalSheet(id, err = '', v = null) {
-  const k = KAPAL.find(x => x.id === id), d = v || k || { bendera: 'Indonesia' }, m = $('#menu');
+  const k = KAPAL.find(x => x.id === id), d = v || k || {}, m = $('#menu');
+  // Rute: daftar pelabuhan berurutan, boleh lebih dari 2. Selalu ada minimal 2 baris isian.
+  const rute = [...(d.rute || [])]; while (rute.length < 2) rute.push('');
+  const stop = (p, i) => `<li><span class="kr-n">${i + 1}</span><input name="rute" id="k-rute-${i}" value="${esc(p)}" list="dl-pel" autocomplete="off" placeholder="${i === 0 ? 'Pelabuhan asal' : i === rute.length - 1 ? 'Pelabuhan tujuan' : 'Pelabuhan singgah'}" aria-label="Pelabuhan ke-${i + 1}">${rute.length > 2 ? `<button type="button" class="kr-x" data-act="kapalRuteDel" data-i="${i}" aria-label="Hapus pelabuhan ke-${i + 1}">${ic('x', 18)}</button>` : ''}</li>`;
   const f = (key, label, o = {}) => `<div class="fld"><label class="lbl" for="k-${key}">${label}${o.req ? ' <b class="req">*</b>' : ''}</label><input id="k-${key}" name="${key}" value="${esc(d[key] || '')}" autocomplete="off"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.im ? ` inputmode="${o.im}" maxlength="7"` : ''}></div>`;
   m.innerHTML = `<div class="grab"></div><form class="kform" data-form="kapal" data-id="${k ? k.id : ''}" novalidate>
 <div class="sheet-h"><b>${k ? 'Ubah data kapal' : 'Tambah kapal'}</b><small>${k ? esc(k.nama) : 'Kapal baru langsung muncul di dashboard dan penugasan.'}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
 ${f('nama', 'Nama kapal', { req: 1, ph: 'Contoh: MT Arunika' })}${f('jenis', 'Jenis kapal', { req: 1, ph: 'Pilih atau ketik jenis', list: 'dl-jenis' })}${dl('dl-jenis', JENIS_KAPAL)}
 <div class="grid2">${f('imo', 'Nomor IMO', { ph: '7 angka', im: 'numeric' })}${f('callsign', 'Call sign', { ph: 'Contoh: PNAB' })}</div>
-${f('bendera', 'Bendera', { ph: 'Contoh: Indonesia' })}
+<div class="fld"><span class="lbl" id="k-rute-l">Rute</span><ol class="krute" aria-labelledby="k-rute-l">${rute.map(stop).join('')}</ol>${dl('dl-pel', PELABUHAN)}
+<button type="button" class="btn sm ghost kr-add" data-act="kapalRuteAdd">${ic('plus', 18)} Tambah pelabuhan</button><small>Urutkan dari pelabuhan asal sampai tujuan. Boleh lebih dari 2 pelabuhan.</small></div>
 <div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="submit" class="btn primary grow">${ic('check', 18)} ${k ? 'Simpan perubahan' : 'Tambah kapal'}</button></div></form>`;
   if (!m.open) m.showModal();
 }
+const rapi = x => x.trim().replace(/\s+/g, ' ');
+// Baca isian formulir kapal (baris rute kosong tetap ikut, supaya bisa ditampilkan ulang).
+const bacaKapal = form => {
+  const get = n => rapi(form.elements[n].value);
+  return { nama: get('nama'), jenis: get('jenis'), imo: get('imo'), callsign: get('callsign').toUpperCase(), rute: [...form.querySelectorAll('[name=rute]')].map(i => rapi(i.value)) };
+};
+// Tambah / kurangi baris rute tanpa menghilangkan isian lain.
+function ubahRute(fn) { const form = $('.kform'); if (!form) return; const v = bacaKapal(form); fn(v.rute); kapalSheet(form.dataset.id, '', v); }
 function simpanKapalForm(form) {
-  const id = form.dataset.id, get = n => form.elements[n].value.trim().replace(/\s+/g, ' ');
-  const v = { nama: get('nama'), jenis: get('jenis'), imo: get('imo'), callsign: get('callsign').toUpperCase(), bendera: get('bendera') };
+  const id = form.dataset.id, v = bacaKapal(form), isi = v.rute.filter(Boolean);
+  const dobel = v.rute.findIndex((x, i) => x && x.toLowerCase() === v.rute.slice(0, i).filter(Boolean).pop()?.toLowerCase());
   const lain = KAPAL.filter(k => k.id !== id);
   const err = v.nama.length < 3 ? ['nama', 'Nama kapal minimal 3 huruf.']
     : lain.some(k => k.nama.toLowerCase() === v.nama.toLowerCase()) ? ['nama', `Kapal bernama ${v.nama} sudah ada.`]
     : !v.jenis ? ['jenis', 'Jenis kapal belum diisi.']
     : v.imo && !/^\d{7}$/.test(v.imo) ? ['imo', 'Nomor IMO harus 7 angka.']
     : v.imo && lain.some(k => k.imo === v.imo) ? ['imo', `Nomor IMO ${v.imo} sudah dipakai kapal lain.`]
+    : isi.length === 1 ? [`rute-${v.rute.findIndex(x => !x)}`, 'Rute minimal 2 pelabuhan: asal dan tujuan.']
+    : dobel > -1 ? [`rute-${dobel}`, 'Dua pelabuhan berurutan tidak boleh sama.']
     : null;
   if (err) { kapalSheet(id, err[1], v); return $(`#k-${err[0]}`)?.focus(); }
+  v.rute = isi;
   const k = KAPAL.find(x => x.id === id);
-  if (k) Object.assign(k, v); else KAPAL.push({ id: 'k' + Date.now().toString(36), ...v });
+  if (k) { Reflect.deleteProperty(k, 'bendera'); Object.assign(k, v); } else KAPAL.push({ id: 'k' + Date.now().toString(36), ...v });
   simpanKapal(); $('#menu').close(); render(); toast(k ? `Data ${v.nama} disimpan` : `${v.nama} ditambahkan`);
 }
 function hapusKapal(id) {
@@ -1236,6 +1251,8 @@ const ACT = {
   kapalAdd: () => kapalSheet(''),
   kapalEdit: el => kapalSheet(el.dataset.id),
   kapalDel: el => hapusKapal(el.dataset.id),
+  kapalRuteAdd: () => { ubahRute(r => r.push('')); [...document.querySelectorAll('.krute input')].pop()?.focus(); },
+  kapalRuteDel: el => ubahRute(r => r.splice(+el.dataset.i, 1)),
   pgAdd: el => {
     const kid = el.dataset.k, map = tugasBulan(pgM), on = new Set(Object.values(map).flat());
     const off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
