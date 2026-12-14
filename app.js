@@ -1250,7 +1250,7 @@ function hapusKapal(id) {
 // satuan, dan kapal (penugasan bulan berjalan). NRP disimpan di field nip dan dipakai petugas untuk masuk.
 let ptQ = '', ptErr = '';
 const WEARPACK = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
-// No HP: 4 angka awal, lalu 3 atau 4 angka, lalu sisanya (0817 795 203, 0813 677 1425, 0813 1063 6903). Huruf o dibaca 0, +62 jadi 0.
+// No HP: 4 angka awal, lalu 3 atau 4 angka, lalu sisanya (0812 345 678, 0812 345 6789, 0812 3456 7890). Huruf o dibaca 0, +62 jadi 0.
 const fmtHp = v => {
   const d = String(v || '').replace(/[oO]/g, '0').replace(/\D/g, '').replace(/^62/, '0').replace(/^8/, '08'), r = d.slice(4), k = r.length <= 7 ? 3 : 4;
   return [d.slice(0, 4), r.slice(0, k), r.slice(k)].filter(Boolean).join(' ');
