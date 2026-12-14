@@ -169,6 +169,8 @@ const DEMO_F = {
 let me = null, R = [], F = null, Q = '', gps = null, gpsErr = '', pending = null, pickId = null;
 let env = LS.get('env', null); // { lat, lng, src, tempat, wx:{cuaca,kode,suhu,angin,arah,gelombang}, at } — terakhir diketahui, tetap tampil saat offline
 const kapal = () => KAPAL.find(k => k.id === me?.kapal);
+// Nama tampilan petugas: pangkat dulu, lalu nama (mis. "Kopka Mar Hasan Zaini").
+const namaP = p => [p?.pangkat, p?.nama].filter(Boolean).join(' ');
 const shipName = id => KAPAL.find(k => k.id === id)?.nama || '';
 
 /* ---------- Data kapal (dikelola supervisor) ---------- */
@@ -217,7 +219,7 @@ const putR = r => tx('readwrite', s => s.put(r));
 const allR = () => tx('readonly', s => s.getAll());
 const clearR = () => tx('readwrite', s => s.clear());
 async function save(r) { await putR(r); const i = R.findIndex(x => x.id === r.id); if (i >= 0) R[i] = r; else R.push(r); }
-const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, petugasNama: me.nama, createdAt: new Date().toISOString(), gps: posisi(), sync: 'antri' });
+const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, petugasNama: namaP(me), createdAt: new Date().toISOString(), gps: posisi(), sync: 'antri' });
 
 let syncing = false;
 async function sync() {
@@ -476,7 +478,7 @@ async function stamp(file, label, wm) {
     x.fillStyle = '#fff'; x.font = `700 ${fs}px "Instrument Sans", system-ui, sans-serif`;
     x.fillText(`${kapal().nama} ∙ ${label}${env?.tempat ? ` ∙ ${env.tempat}` : ''}`, p, h - bh + p + fs * 0.9);
     x.font = `${Math.round(fs * 0.82)}px "Instrument Sans", system-ui, sans-serif`;
-    x.fillText(`${ymd(now)} ${hm(now)} ${tz()} ∙ ${pos ? `${pos.lat}, ${pos.lng}${pos.acc ? ` (±${pos.acc} m)` : ' (perkiraan)'}` : 'Lokasi tidak tersedia'} ∙ ${me.nama}`, p, h - p);
+    x.fillText(`${ymd(now)} ${hm(now)} ${tz()} ∙ ${pos ? `${pos.lat}, ${pos.lng}${pos.acc ? ` (±${pos.acc} m)` : ' (perkiraan)'}` : 'Lokasi tidak tersedia'} ∙ ${namaP(me)}`, p, h - p);
   }
   return { pid: uid(), type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.72), at: now.toISOString() };
 }
@@ -647,12 +649,13 @@ const runCard = r => `<div class="card"><span class="ri">${ic(AKT[r.akt].ic)}</s
 // Dropdown nama yang bisa dicari (combobox). Pilih nama → kapal tampil → Masuk.
 let optIdx = -1;
 // Hanya nama yang diawali huruf yang diketik (ketik "D" → nama berawalan D). Kosong = belum tampil apa-apa.
-const optQ = () => { const picked = PETUGAS.find(p => p.id === pickId); return (picked && Q === picked.nama ? '' : Q).trim().toLowerCase(); };
-const optList = () => { const q = optQ(); return q ? PETUGAS.filter(p => p.nama.toLowerCase().startsWith(q)).sort((a, b) => a.nama.localeCompare(b.nama, 'id')) : []; };
+// Cocok bila nama diawali huruf yang diketik (atau nama lengkap dengan pangkat, mis. "Kopka Mar Ha").
+const optQ = () => { const picked = PETUGAS.find(p => p.id === pickId); return (picked && Q === namaP(picked) ? '' : Q).trim().toLowerCase(); };
+const optList = () => { const q = optQ(); return q ? PETUGAS.filter(p => p.nama.toLowerCase().startsWith(q) || namaP(p).toLowerCase().startsWith(q)).sort((a, b) => a.nama.localeCompare(b.nama, 'id')) : []; };
 function renderOpts() {
   const ul = $('#opts'); if (!ul) return;
   const list = optList(), q = optQ();
-  ul.innerHTML = list.length ? list.map((p, i) => `<li role="option" id="opt-${p.id}" data-pid="${p.id}" aria-selected="${p.id === pickId}"${i === optIdx ? ' data-active' : ''}><span class="av">${esc(initials(p.nama))}</span><span class="pn"><b><u>${esc(p.nama.slice(0, q.length))}</u>${esc(p.nama.slice(q.length))}</b><small>${esc(shipName(p.kapal))}</small></span>${p.id === pickId ? ic('check', 18) : ''}</li>`).join('')
+  ul.innerHTML = list.length ? list.map((p, i) => `<li role="option" id="opt-${p.id}" data-pid="${p.id}" aria-selected="${p.id === pickId}"${i === optIdx ? ' data-active' : ''}><span class="av">${esc(initials(p.nama))}</span><span class="pn"><b>${p.pangkat ? `<span class="pkt">${esc(p.pangkat)}</span> ` : ''}${p.nama.toLowerCase().startsWith(q) ? `<u>${esc(p.nama.slice(0, q.length))}</u>${esc(p.nama.slice(q.length))}` : esc(p.nama)}</b><small>${esc(shipName(kapalOf(p.id) || p.kapal) || 'Off duty')}</small></span>${p.id === pickId ? ic('check', 18) : ''}</li>`).join('')
     : `<li class="empty">${q ? `Tidak ada nama berawalan "${esc(Q.trim())}". Hubungi admin untuk didaftarkan.` : 'Ketik huruf awal nama Anda.'}</li>`;
   $('#q').setAttribute('aria-activedescendant', list[optIdx] ? 'opt-' + list[optIdx].id : '');
   ul.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
@@ -663,7 +666,7 @@ function openOpts(open) {
   if (open) { optIdx = -1; renderOpts(); }
 }
 function choose(id) {
-  pickId = id; const p = PETUGAS.find(x => x.id === id); Q = p.nama; $('#q').value = p.nama;
+  pickId = id; const p = PETUGAS.find(x => x.id === id); Q = namaP(p); $('#q').value = Q;
   nrpErr = ''; openOpts(false); $('#assign').innerHTML = assignBox(); $('#nrp')?.focus();
 }
 // Lapis kedua login: setelah memilih nama, petugas mengetik NRP-nya dan sistem mencocokkannya dengan data petugas.
@@ -679,15 +682,15 @@ function cekNrp(p) {
   if (p.nip && normNrp(v) === normNrp(p.nip)) { LS.del('nrpSalah'); nrpErr = ''; return true; }
   const n = LS.get('nrpSalah', 0) + 1;
   if (n >= 5) { LS.set('nrpLock', Date.now() + 60000); LS.del('nrpSalah'); nrpErr = 'NRP salah 5 kali. Coba lagi dalam 60 detik.'; }
-  else { LS.set('nrpSalah', n); nrpErr = `NRP tidak cocok dengan nama ${p.nama}. Sisa ${5 - n} percobaan.`; }
+  else { LS.set('nrpSalah', n); nrpErr = `NRP tidak cocok dengan ${namaP(p)}. Sisa ${5 - n} percobaan.`; }
   return false;
 }
 const assignBox = () => {
   const p = PETUGAS.find(x => x.id === pickId), kid = p && kapalOf(p.id), k = kid && KAPAL.find(x => x.id === kid);
   return `${k ? `<div class="assign"><span class="ri">${ic('anchor')}</span><div><small>Kapal tempat tugas</small><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></div></div>
-<label class="lbl" for="nrp">NRP <b class="req">*</b></label>
-<div class="pw-f">${ic('lock')}<input id="nrp" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Masukkan NRP Anda" aria-describedby="nrp-h"${nrpErr ? ' aria-invalid="true"' : ''}></div>
-${nrpErr ? `<p class="pw-err" id="nrp-h" role="alert">${ic('alert', 16)}${esc(nrpErr)}</p>` : '<small class="note-s nrp-h" id="nrp-h">Untuk memastikan yang masuk adalah petugas yang dipilih.</small>'}` : p ? `<div class="callout warn">${esc(p.nama)} sedang off duty bulan ini, jadi belum bisa masuk. Hubungi supervisor untuk penugasan kapal.</div>` : ''}
+<label class="lbl" for="nrp">NRP (password) <b class="req">*</b></label>
+<div class="pw-f">${ic('lock')}<input id="nrp" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"${CLOUD ? ' inputmode="numeric"' : ''} placeholder="Masukkan NRP Anda" aria-describedby="nrp-h"${nrpErr ? ' aria-invalid="true"' : ''}><button type="button" class="caret" data-act="pwShow" aria-label="Tampilkan NRP">${ic('eye')}</button></div>
+${nrpErr ? `<p class="pw-err" id="nrp-h" role="alert">${ic('alert', 16)}${esc(nrpErr)}</p>` : '<small class="note-s nrp-h" id="nrp-h">NRP Anda adalah password untuk masuk.</small>'}` : p ? `<div class="callout warn">${esc(p.nama)} sedang off duty bulan ini, jadi belum bisa masuk. Hubungi supervisor untuk penugasan kapal.</div>` : ''}
 <button type="button" class="btn primary big" data-act="masuk"${k ? '' : ' disabled'}><span>Masuk</span>${ic('chev')}</button>`;
 };
 const vPilih = () => ({
@@ -760,7 +763,7 @@ function vHome() {
   const ringkas = `<div class="sumgrid">${sg(run.length, 'aktivitas berjalan', 'anchor')}${sg(aktDone, 'aktivitas selesai', 'check')}${sg(cnt('sounding'), 'laporan sounding', 'ruler')}${sg(cnt('lop'), 'Letter of Protest', 'lop', 1)}${sg(cnt('dokumen'), 'dokumen lain', 'doc')}${sg(tem, 'temuan', 'alert', 1)}</div>
 ${lain.length ? `<div class="list">${lain.slice(0, 5).map(itemRow).join('')}</div>${lain.length > 5 ? `<p class="meta"><a href="#/riwayat">Lihat ${lain.length - 5} laporan lainnya di Riwayat</a></p>` : ''}` : '<p class="empty">Belum ada aktivitas, sounding, LoP, atau dokumen lain hari ini.</p>'}`;
   return {
-    title: k.nama, sub: `${me.nama} ∙ ${k.jenis}`,
+    title: k.nama, sub: `${namaP(me)} ∙ ${k.jenis}`,
     body: `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${env ? `<p><span class="wxl">${ic('pin', 16)}${esc(env.tempat || `${env.lat}, ${env.lng}`)}</span>${env.wx ? ` ∙ <span class="wxl">${ic(wxIcon(env.wx.cuaca), 16)}${env.wx.cuaca} ${env.wx.suhu}°C</span>` : ''}</p>` : ''}${shipSVG(states, null, !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
 <div class="slots">${slotCard('pagi')}${slotCard('malam')}</div>
 ${cta}
@@ -970,7 +973,7 @@ async function simpanMulai() {
   const e = [...(d.lokasi?.trim() ? [] : ['Lokasi']), ...errJam(d), ...errSpec(A.m, d), ...(!A.fotoOpt && !d.foto.length ? ['Foto saat mulai'] : [])];
   if (e.length) return showErr(e);
   const rec = base('aktivitas'); rec.akt = F.akt;
-  rec.data = { mulai: { ...strip(d), ...resolveJam(d), petugasNama: me.nama }, selesai: null };
+  rec.data = { mulai: { ...strip(d), ...resolveJam(d), petugasNama: namaP(me) }, selesai: null };
   await save(rec); F = null; go('#/aktivitas'); done();
 }
 const whereAkt = r => ({ txt: `${aktNama(r)}, ${kapal().nama}${r.data.mulai.lokasi ? ` ∙ ${r.data.mulai.lokasi}` : ''}`, sub: posTxt(posisi()) });
@@ -999,7 +1002,7 @@ async function simpanSelesai() {
   if (e.length) return showErr(e);
   const j = resolveJam(d);
   if (new Date(j.at) < new Date(r.data.mulai.at)) return showErr(['Jam selesai lebih awal dari jam mulai']);
-  const x = { ...strip(d), ...j, petugasNama: me.nama, gps: posisi() };
+  const x = { ...strip(d), ...j, petugasNama: namaP(me), gps: posisi() };
   if (x.kejadian === 'ya') { const w = whereAkt(r); x.tm = { ...x.tm, butir: 'Kejadian selama aktivitas', dimana: (x.tm.dimana || '').trim(), tempat: w.txt, pos: x.tm.pos || x.gps }; } else delete x.tm;
   const rec = { ...r, sync: 'antri', updatedAt: new Date().toISOString(), data: { ...r.data, selesai: x } };
   await save(rec); F = null; go('#/aktivitas'); done();
@@ -1297,7 +1300,7 @@ ${SUPNAV.map(([k, l, i]) => `<button type="button" class="mi" data-act="supGo" d
 // Bulan lalu hanya bisa dilihat. Bulan berjalan dan bulan depan bisa diubah; "Kosongkan semua" hanya untuk bulan perencanaan.
 let pgM = null, pgQ = '';
 const inisial = n => n.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-const pChip = (p, kid, edit) => `<div class="pc"${edit ? ` draggable="true" data-drag="${p.id}"` : ''}><button type="button" class="pc-b" data-act="pgPick" data-p="${p.id}"${edit ? '' : ' disabled'} aria-label="Atur penugasan ${esc(p.nama)}"><i class="av" style="--h:${Math.round(hash01(p.id) * 360)}">${esc(inisial(p.nama))}</i><span><b>${esc(p.nama)}</b><small>${esc(p.nip || '')}</small></span></button>${edit && kid ? `<button type="button" class="pc-x" data-act="pgSet" data-p="${p.id}" data-k="" aria-label="Jadikan ${esc(p.nama)} off duty" title="Jadikan off duty">${ic('x', 16)}</button>` : edit ? `<span class="pc-g" aria-hidden="true">${ic('grip', 16)}</span>` : ''}</div>`;
+const pChip = (p, kid, edit) => `<div class="pc"${edit ? ` draggable="true" data-drag="${p.id}"` : ''}><button type="button" class="pc-b" data-act="pgPick" data-p="${p.id}"${edit ? '' : ' disabled'} aria-label="Atur penugasan ${esc(p.nama)}"><i class="av" style="--h:${Math.round(hash01(p.id) * 360)}">${esc(inisial(p.nama))}</i><span><b>${esc(namaP(p))}</b><small>${esc(p.nip || '')}</small></span></button>${edit && kid ? `<button type="button" class="pc-x" data-act="pgSet" data-p="${p.id}" data-k="" aria-label="Jadikan ${esc(p.nama)} off duty" title="Jadikan off duty">${ic('x', 16)}</button>` : edit ? `<span class="pc-g" aria-hidden="true">${ic('grip', 16)}</span>` : ''}</div>`;
 function vPenugasan() {
   const m = (pgM ||= bulanKey()), st = bulanStatus(m), edit = st !== 'lalu', map = tugasBulan(m);
   const on = new Set(KAPAL.flatMap(k => map[k.id] || [])), off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
@@ -1778,7 +1781,7 @@ async function cekNrpServer(p) {
     if (data.ok) { nrpErr = ''; return true; }
     nrpErr = data.alasan === 'terkunci' ? `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(data.detik / 60)} menit.`
       : data.alasan === 'tidak_ada' ? 'Nama ini sudah tidak terdaftar. Muat ulang halaman.'
-      : `NRP tidak cocok dengan nama ${p.nama}.${data.sisa <= 5 ? ` Sisa ${data.sisa} percobaan.` : ''}`;
+      : `NRP tidak cocok dengan ${namaP(p)}.${data.sisa <= 5 ? ` Sisa ${data.sisa} percobaan.` : ''}`;
   } catch (e) {
     nrpErr = /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Tidak bisa memeriksa NRP');
   }
@@ -1822,7 +1825,7 @@ function changed() { if (F) F.err = null; saveDraft(); render(); }
 
 function openMenu() {
   const m = $('#menu'), off = LS.get('offline', false);
-  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${esc(me.nama)}</b><small>${esc(kapal().nama)} ∙ ${esc(kapal().jenis)}</small></div>
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${esc(namaP(me))}</b><small>${esc(kapal().nama)} ∙ ${esc(kapal().jenis)}</small></div>
 <button type="button" class="mi" data-act="ganti">${ic('user')}Ganti petugas</button>
 ${CLOUD ? '' : `<button type="button" class="mi" data-act="offline" aria-pressed="${off}">${ic('wifi')}Simulasikan tanpa sinyal<span class="tog${off ? ' on' : ''}"></span></button>`}
 <a class="mi" href="#/dashboard">${ic('grid')}Dashboard supervisor</a>
@@ -1839,14 +1842,14 @@ const ACT = {
     const p = asMe(PETUGAS.find(x => x.id === pickId)); if (!p) return;
     if (!p.kapal) return toast('Petugas ini off duty bulan ini.');
     if (!(CLOUD ? await cekNrpServer(p) : cekNrp(p))) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
-    me = p; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`);
+    me = p; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${namaP(me)}. Kapal: ${kapal().nama}`);
   },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
   ganti: () => {
     const q = R.filter(r => r.sync === 'antri').length;
     if (CLOUD && q) return toast(`Masih ada ${q} laporan yang belum terkirim. Tunggu sampai terkirim sebelum ganti petugas.`);
     if (CLOUD) sbP.rpc('keluar_petugas').then(() => {}, () => {});
-    $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = me?.nama || ''; me = null; F = null; go('#/pilih'); },
+    $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = namaP(me); me = null; F = null; go('#/pilih'); },
   supMenu,
   supGo: el => { $('#menu').close(); go(el.dataset.h); scrollTo(0, 0); },
   supOutM: () => { $('#menu').close(); ACT.supOut(); },
@@ -1858,7 +1861,7 @@ const ACT = {
   cpItemDel: el => ubahCp(v => v.items.splice(+el.dataset.i, 1)),
   cpItemMove: el => ubahCp(v => { const i = +el.dataset.i, j = i + +el.dataset.d; if (j >= 0 && j < v.items.length) [v.items[i], v.items[j]] = [v.items[j], v.items[i]]; }),
   supOut: () => { if (CLOUD) return keluarSupervisor(); sessionStorage.removeItem('sp.sup'); render(); toast('Keluar dari dashboard supervisor'); },
-  pwShow: el => { const i = $('#pw'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password'); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
+  pwShow: el => { const i = el.parentElement.querySelector('input'), show = i.type === 'password', apa = i.id === 'nrp' ? 'NRP' : 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', `${show ? 'Sembunyikan' : 'Tampilkan'} ${apa}`); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
@@ -1894,11 +1897,11 @@ const ACT = {
   pgAdd: el => {
     const kid = el.dataset.k, map = tugasBulan(pgM), on = new Set(Object.values(map).flat());
     const off = PETUGAS.filter(p => !on.has(p.id)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-    pgSheet(`<div class="sheet-h"><b>Tambah petugas</b><small>${esc(shipName(kid))} ∙ pilih dari daftar off duty</small></div>${off.length ? off.map(p => `<button type="button" class="mi" data-act="pgSet" data-p="${p.id}" data-k="${kid}">${ic('user')}<span>${esc(p.nama)} <small class="muted">${esc(p.nip || '')}</small></span></button>`).join('') : '<p class="empty">Tidak ada petugas off duty. Ketuk nama petugas di kapal lain untuk memindahkannya, atau tambahkan petugas baru.</p>'}`);
+    pgSheet(`<div class="sheet-h"><b>Tambah petugas</b><small>${esc(shipName(kid))} ∙ pilih dari daftar off duty</small></div>${off.length ? off.map(p => `<button type="button" class="mi" data-act="pgSet" data-p="${p.id}" data-k="${kid}">${ic('user')}<span>${esc(namaP(p))} <small class="muted">${esc(p.nip || '')}</small></span></button>`).join('') : '<p class="empty">Tidak ada petugas off duty. Ketuk nama petugas di kapal lain untuk memindahkannya, atau tambahkan petugas baru.</p>'}`);
   },
   pgPick: el => {
     const p = PETUGAS.find(x => x.id === el.dataset.p), cur = kapalOf(p.id, pgM), map = tugasBulan(pgM);
-    pgSheet(`<div class="sheet-h"><b>${esc(p.nama)}</b><small>${esc(p.nip || '')} ∙ ${cur ? `sekarang di ${esc(shipName(cur))}` : 'off duty'}</small></div><div class="pg-pick">${KAPAL.map(k => `<button type="button" class="mi" data-act="pgSet" data-p="${p.id}" data-k="${k.id}"${k.id === cur ? ' aria-current="true" disabled' : ''}>${ic('anchor')}<span>${esc(k.nama)} <small class="muted">${(map[k.id] || []).length} petugas</small></span></button>`).join('')}</div>${cur ? `<button type="button" class="mi danger" data-act="pgSet" data-p="${p.id}" data-k="">${ic('x')}Jadikan off duty</button>` : ''}`);
+    pgSheet(`<div class="sheet-h"><b>${esc(namaP(p))}</b><small>${esc(p.nip || '')} ∙ ${cur ? `sekarang di ${esc(shipName(cur))}` : 'off duty'}</small></div><div class="pg-pick">${KAPAL.map(k => `<button type="button" class="mi" data-act="pgSet" data-p="${p.id}" data-k="${k.id}"${k.id === cur ? ' aria-current="true" disabled' : ''}>${ic('anchor')}<span>${esc(k.nama)} <small class="muted">${(map[k.id] || []).length} petugas</small></span></button>`).join('')}</div>${cur ? `<button type="button" class="mi danger" data-act="pgSet" data-p="${p.id}" data-k="">${ic('x')}Jadikan off duty</button>` : ''}`);
   },
   goto: el => { const sv = el.closest('svg')?.dataset || {}; if (sv.k) return go(sv.t ? `#/lihat/${sv.k}/${sv.t}/${el.dataset.s}` : `#/rutin/${sv.k}/${el.dataset.s}`); F.err = null; F.step = +el.dataset.s; saveDraft(); render(); scrollTo(0, 0); },
   editJam: el => { const d = getP(F, el.dataset.p), n = new Date(); d.jamEdit = true; d.jamManual = `${pad(n.getHours())}:${pad(n.getMinutes())}`; render(); $(`#${idOf(el.dataset.p + '.jamAlasan')}`)?.focus(); },
@@ -1942,7 +1945,7 @@ document.addEventListener('input', e => {
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
   if (el.id === 'kpq') { kpQ = el.value; return render(); }
   if (el.id === 'ptq') { ptQ = el.value; return render(); }
-  if (el.id === 'q') { Q = el.value; if (pickId && PETUGAS.find(p => p.id === pickId)?.nama !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
+  if (el.id === 'q') { Q = el.value; if (pickId && namaP(PETUGAS.find(p => p.id === pickId)) !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
 });
 // Dropdown nama: buka saat fokus, tutup saat klik di luar, navigasi dengan panah/Enter/Esc.
@@ -2041,7 +2044,7 @@ if (CLOUD) setInterval(() => { segarKe++; if (supOk() || segarKe % 5 === 0) sega
 (async () => {
   me = asMe(PETUGAS.find(p => p.id === LS.get('petugas'))); if (me && !me.kapal) me = null; // off duty bulan ini
   if (document.documentElement.dataset.theme === 'dark') $('meta[name=theme-color]').content = '#0a1630';
-  if (!me) { const last = PETUGAS.find(p => p.id === LS.get('lastPetugas')); if (last) { pickId = last.id; Q = last.nama; } }
+  if (!me) { const last = PETUGAS.find(p => p.id === LS.get('lastPetugas')); if (last) { pickId = last.id; Q = namaP(last); } }
   try { R = await allR(); } catch { R = []; toast('Penyimpanan HP tidak tersedia; laporan tidak akan tersimpan.'); }
   if (CLOUD) {
     // Sesi supervisor tersimpan: anggap aktif (data dari server tetap dikunci RLS), lalu cek ulang di latar.

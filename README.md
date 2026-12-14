@@ -36,7 +36,8 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 
 ## Masuk petugas
 
-- Petugas memilih namanya, lalu mengetik **NRP**. Aplikasi baru masuk kalau NRP cocok dengan nama yang dipilih. Huruf besar/kecil, spasi, dan tanda hubung diabaikan.
+- Petugas memilih namanya, lalu kolom **NRP** muncul. NRP berfungsi sebagai password: tersamar saat diketik (bisa ditampilkan lewat ikon mata). Aplikasi baru masuk kalau NRP cocok dengan nama yang dipilih. Huruf besar/kecil, spasi, dan tanda hubung diabaikan.
+- Nama petugas ditampilkan dengan pangkat lebih dulu (mis. "Kopka Mar Hasan Zaini") di daftar pilih nama, header, penugasan, cap foto, dan laporan. Pencarian tetap memakai huruf awal nama.
 - **Mode server**: NRP dicek di server (fungsi `masuk_petugas`). HP petugas tidak pernah menerima NRP, HP, atau KTP siapa pun. Salah 10 kali dalam 15 menit: dikunci 15 menit. Perlu sinyal saat masuk pertama kali.
 - **Mode prototipe**: dicek di HP; salah 5 kali, dikunci 60 detik. NRP contoh di `data.js`: `PTG-001` sampai `PTG-040`.
 

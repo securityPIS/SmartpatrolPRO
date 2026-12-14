@@ -667,3 +667,6 @@ a.rs:active{transform:scale(.98)}
 .opt small{display:block;color:var(--muted);font-size:13.5px;line-height:1.35;margin-top:2px}
 .opt[aria-pressed=true]{border-color:var(--ink)}
 .opt[aria-pressed=true] i{border:7px solid var(--ink)}
+
+/* Pangkat di daftar pilih nama */
+.opts .pkt{font-weight:600;color:var(--muted)}
