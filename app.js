@@ -1284,7 +1284,7 @@ function petugasSheet(id, err = '', v = null) {
   m.innerHTML = `<div class="grab"></div><form class="kform" data-form="pt" data-id="${p ? p.id : ''}" novalidate>
 <div class="sheet-h"><b>${p ? 'Ubah data petugas' : 'Tambah petugas'}</b><small>${p ? esc(p.nama) : 'Petugas baru bisa langsung ditugaskan ke kapal.'}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
-${f('nama', 'Nama lengkap', { req: 1, ph: 'Contoh: Hasan Zaini' })}
+${f('nama', 'Nama lengkap', { req: 1, ph: 'Contoh: Fajar Nugroho' })}
 <div class="grid2">${f('pangkat', 'Pangkat', { ph: 'Contoh: Kopka Mar', list: 'dl-pangkat' })}${f('nip', 'NRP', { req: 1, ph: 'Nomor registrasi', im: 'numeric' })}</div>${dl('dl-pangkat', pangkat)}
 <div class="grid2">${f('hp', 'No HP', { ph: '0813 1234 5678', im: 'tel' })}${f('ktp', 'No KTP', { ph: '16 angka', im: 'numeric', max: 16 })}</div>
 ${f('ttl', 'Tempat/tgl lahir', { ph: 'Contoh: Surabaya, 19 Mei 1974' })}
