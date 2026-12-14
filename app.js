@@ -169,7 +169,7 @@ const DEMO_F = {
 let me = null, R = [], F = null, Q = '', gps = null, gpsErr = '', pending = null, pickId = null;
 let env = LS.get('env', null); // { lat, lng, src, tempat, wx:{cuaca,kode,suhu,angin,arah,gelombang}, at } — terakhir diketahui, tetap tampil saat offline
 const kapal = () => KAPAL.find(k => k.id === me?.kapal);
-// Nama tampilan petugas: pangkat dulu, lalu nama (mis. "Kopka Mar Hasan Zaini").
+// Nama tampilan petugas: pangkat dulu, lalu nama (mis. "Kopka Mar Fajar Nugroho").
 const namaP = p => [p?.pangkat, p?.nama].filter(Boolean).join(' ');
 const shipName = id => KAPAL.find(k => k.id === id)?.nama || '';
 
