@@ -37,6 +37,8 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 ## Dashboard supervisor
 
 - Setiap kartu kapal menampilkan semua checkpoint di gambar kapalnya, jumlah dan posisinya sama dengan halaman Checkpoint: hijau = aman, merah = ada temuan, abu-abu = belum diperiksa pada shift yang sedang berjalan.
+- Di bawah nama kapal ada status patroli shift berjalan: **Belum mulai**, **Berjalan** (draf patroli sudah mulai diisi, dengan jumlah titik yang sudah diperiksa), atau **Selesai** (laporan terkirim, dengan jamnya). Security level tetap terlihat di tabel Kepatuhan hari ini.
+- Prototipe: status Berjalan hanya terbaca dari draf di HP yang sama, karena draf belum dikirim ke server.
 
 - Dikunci dengan password. Di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Untuk mengganti password, hitung hash baru lalu ganti nilainya.
 - Sesi supervisor berakhir saat tab browser ditutup, atau lewat tombol keluar di pojok kanan atas.

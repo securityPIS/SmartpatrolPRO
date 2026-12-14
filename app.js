@@ -454,6 +454,7 @@ function cpShip(states) {
 // Hasil tiap checkpoint dari laporan patroli shift ini. Kapal data contoh: semua aman kecuali titik temuan contohnya.
 function cpStates(x, key) {
   const c = x[key], out = {};
+  if (c.jalan) return c.jalan;
   if (c.rep) c.rep.data.titik.forEach(t => { out[t.key] = temuanTitik(t).length || t.status === 'temuan' ? 'temuan' : 'aman'; });
   else if (x.demo && (c.st === 'ok' || c.st === 'late')) TITIK.forEach(T => { out[T.key] = DEMO_F[x.i]?.titik === T.nama ? 'temuan' : 'aman'; });
   return out;
@@ -1007,15 +1008,23 @@ function vDetail(id) {
 function hash01(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
 function fleet() {
   const now = new Date(), day = slotNow(now).tanggal;
+  const drafts = draftKapal(day);
   return KAPAL.map((k, i) => {
     const real = R.filter(r => r.kapalId === k.id), demo = !real.length;
     const slot = key => {
       const si = slotInfo(key, day), rep = real.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
       if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep };
       if (now < si.start) return { st: 'wait' };
+      const jalan = drafts[k.id]?.[key];
+      if (jalan && now < si.end) return { st: 'open', jalan };
       if (!demo) return { st: now < si.end ? 'open' : 'miss' };
       const x = hash01(day + k.id + key), span = Math.min(now, si.end) - si.start;
-      if (now < si.end) return x < 0.65 ? { st: 'ok', at: new Date(+si.start + (x / 0.65) * span).toISOString() } : { st: 'open' };
+      if (now < si.end) {
+        if (x < 0.65) return { st: 'ok', at: new Date(+si.start + (x / 0.65) * span).toISOString() };
+        // Data contoh: sebagian kapal yang belum lapor sedang di tengah patroli (beberapa titik sudah diperiksa).
+        const y = hash01('jalan' + day + k.id + key), n = 1 + Math.floor(y * 2 * (NT() - 1));
+        return y < 0.5 ? { st: 'open', jalan: Object.fromEntries(TITIK.slice(0, n).map(T => [T.key, 'aman'])) } : { st: 'open' };
+      }
       if (x < 0.78) return { st: 'ok', at: new Date(+si.start + (x / 0.78) * span).toISOString() };
       const lateAt = new Date(+si.end + (x - 0.78) * 400 * 60000);
       return x < 0.9 && lateAt <= now ? { st: 'late', at: lateAt.toISOString() } : { st: 'miss' };
@@ -1034,6 +1043,23 @@ function fleet() {
     return { k, i, demo, pagi: slot('pagi'), malam: slot('malam'), run, sec };
   });
 }
+// Patroli yang sedang berjalan = draf patroli rutin yang sudah mulai diisi tapi belum dikirim.
+// Prototipe: draf hanya terbaca bila petugas mengisi di HP yang sama. Hasil: { kapalId: { shift: { titikKey: status } } }.
+function draftKapal(day) {
+  const out = {};
+  PETUGAS.forEach(p => {
+    const d = LS.get('draft.' + p.id);
+    if (!d || d.kind !== 'rutin' || d.v !== 2 || d.tanggal !== day || !Array.isArray(d.t)) return;
+    const old = d.tk || TITIK_V1, by = Object.fromEntries(old.map((k, i) => [k, d.t[i]]).filter(([, t]) => t));
+    const kosong = { items: {}, lain: '', foto: [], catatan: '', tm: {}, total: '', menyala: '' };
+    const f = { ...d, t: TITIK.map(T => ({ ...kosong, ...by[T.key] })) };
+    const mulai = f.h?.kondisi || f.t.some(t => Object.keys(t.items).length || t.foto.length || t.lain);
+    if (!mulai) return;
+    const st = withF(f, () => Object.fromEntries(TITIK.map((T, i) => [T.key, noItems(i).length ? 'temuan' : errRutin(i + 1).length ? 'belum' : 'aman'])));
+    (out[d.kapal] ||= {})[d.key] = st;
+  });
+  return out;
+}
 function findings(fl) {
   const closed = LS.get('closed', []), out = [], since = Date.now() - 3 * 864e5;
   R.filter(r => new Date(r.createdAt) > since).forEach(r => {
@@ -1046,6 +1072,15 @@ function findings(fl) {
 }
 const STC = { ok: 'ok', late: 'warn', miss: 'bad', open: 'open', wait: '' };
 const stLabel = c => ({ ok: `Lapor ${hm(c.at)}`, late: `Terlambat ${c.at ? hm(c.at) : ''}`, miss: 'Tidak lapor', open: 'Belum lapor', wait: 'Belum dibuka' }[c.st]);
+// Status patroli shift berjalan di kartu kapal: belum mulai, berjalan, selesai.
+const PST = { belum: 'Belum mulai', jalan: 'Berjalan', selesai: 'Selesai' };
+const pstOf = c => (c.st === 'ok' || c.st === 'late' ? 'selesai' : c.jalan ? 'jalan' : 'belum');
+function pstInfo(c, si) {
+  const p = pstOf(c);
+  if (p === 'selesai') return `${c.st === 'late' ? 'Terlambat' : 'Lapor'} ${hm(c.at)}`;
+  if (p === 'jalan') return `${Object.values(c.jalan).filter(v => v !== 'belum').length}/${NT()} titik`;
+  return c.st === 'wait' ? `Dibuka ${pad(si.start.getHours())}.00` : '';
+}
 const fcard = f => `<article class="fcard"><div class="fc-h"><span class="pill bad">Temuan</span><small>${hm(f.at)} ∙ ${tgl(f.at)}</small></div><b>${esc(f.kapal)} ∙ ${esc(f.titik)}</b>${f.butir ? `<span class="muted">${esc(f.butir)}</span>` : ''}<p>${esc(f.uraian)}</p>${f.siapa || f.how ? `<dl class="kv sm">${f.siapa ? `<dt>Who</dt><dd>${esc(f.siapa)}</dd>` : ''}${f.how ? `<dt>How</dt><dd>${esc(f.how)}</dd>` : ''}</dl>` : ''}<button type="button" class="btn sm ghost" data-act="closeF" data-id="${esc(f.id)}">${ic('check', 18)} Tandai selesai ditindaklanjuti</button></article>`;
 function vDashboard() {
   const now = new Date(), s = slotNow(now), si = slotInfo(s.key, s.tanggal), fl = fleet(), fs = findings(fl), n = KAPAL.length;
@@ -1061,7 +1096,7 @@ function vDashboard() {
     right: supRight('dashboard'),
     body: `<section class="dhero"><h1>${head}</h1>
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div><b>${runN}</b><span>aktivitas berjalan</span></div></div>
-<div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${cpShip(cpStates(x, s.key))}<div class="fs-h"><b title="${esc(x.k.nama)}">${esc(x.k.nama)}</b>${x.sec ? `<i class="slv l${x.sec.l}">SL ${esc(x.sec.l)}</i>` : ''}</div><small>${si.label}: ${stLabel(x[s.key])}</small></div>`).join('')}</div>
+<div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${cpShip(cpStates(x, s.key))}<b title="${esc(x.k.nama)}">${esc(x.k.nama)}</b><div class="fs-st"><i class="pst ${pstOf(x[s.key])}">${PST[pstOf(x[s.key])]}</i><small>${pstInfo(x[s.key], si)}</small></div></div>`).join('')}</div>
 <p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span></p></section>
 <div class="dgrid"><section><h2 class="sec">Kepatuhan hari ini</h2><div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>Security level</th><th>${SLOTS.pagi.label}</th><th>${SLOTS.malam.label}</th><th>Aktivitas berjalan</th><th>Temuan</th></tr></thead><tbody>${rows.map(x => {
       const nf = fs.filter(f => f.kid === x.k.id).length;

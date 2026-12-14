@@ -452,12 +452,13 @@ dialog{color:var(--ink)}
 .cpleg span{display:inline-flex;align-items:center;gap:6px}
 .cpleg i{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
 .cpleg .belum{background:rgba(255,255,255,.22)}
-.fs-h{display:flex;align-items:center;gap:6px;min-width:0}
-.fs-h b{flex:1;min-width:0}
-@media(max-width:560px){.fs-h b{font-size:15px}.fs-h .slv{padding:3px 4px;font-size:11px}}
-.slv{flex:none;padding:3px 6px;border-radius:5px;font:800 12px/1 var(--head);font-style:normal;letter-spacing:.02em;background:#1f9d6b;color:#fff}
-.slv.l2{background:#d98a00}
-.slv.l3{background:#ff6a45}
+/* Status patroli shift berjalan di kartu kapal */
+.fs-st{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:4px}
+.fs-st small::before{display:none}
+.pst{flex:none;padding:3px 7px;border-radius:5px;font:800 12.5px/1.1 var(--head);font-style:normal;letter-spacing:.02em}
+.pst.belum{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.pst.jalan{background:#ffb347;color:#3a2200}
+.pst.selesai{background:#1f9d6b;color:#fff}
 td[data-l="Security level"] small{display:block;margin-top:4px;color:var(--muted);font-size:12.5px}
 /* Riwayat per hari */
 .rw-sum{margin:0 0 14px;font-size:14px;color:var(--muted)}
