@@ -670,3 +670,6 @@ a.rs:active{transform:scale(.98)}
 
 /* Pangkat di daftar pilih nama */
 .opts .pkt{font-weight:600;color:var(--muted)}
+/* Inisial di daftar pilih nama (gaya .av penugasan di atas tidak berlaku di sini) */
+.opts .av{border-radius:8px;background:var(--surface2);color:var(--ink);font-size:15px}
+.opts li[aria-selected=true] .av{background:var(--ink);color:var(--bg)}

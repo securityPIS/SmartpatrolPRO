@@ -1,6 +1,6 @@
 // Network-first: selalu ambil versi terbaru saat ada sinyal, pakai cache saat offline.
 // Hanya berkas aplikasi sendiri (dan font) yang disimpan; respons Supabase (data, foto, sesi) tidak pernah di-cache.
-const C = 'sp-opr-v16';
+const C = 'sp-opr-v17';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
