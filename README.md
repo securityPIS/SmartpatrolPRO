@@ -1,6 +1,10 @@
-# SmartPatrol OPR (prototipe)
+# SmartPatrol OPR
 
 Aplikasi web (PWA) pelaporan pengamanan kapal: patroli rutin 2× sehari, aktivitas kapal, laporan sounding, dan Letter of Protest, plus dashboard supervisor.
+
+Dua mode, diatur di `config.js`:
+- **Mode server (Supabase)**: `config.js` berisi URL proyek dan kunci publishable. Laporan, foto, login, dan data master tersimpan di Supabase. Langkah deploy: **[DEPLOY-SUPABASE.md](DEPLOY-SUPABASE.md)**.
+- **Mode prototipe**: kosongkan nilai di `config.js`. Semua data hanya di perangkat, pengiriman disimulasikan, memakai data contoh dari `data.js`.
 
 ## Menjalankan
 
@@ -16,8 +20,11 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 |---|---|
 | `index.html` | Kerangka halaman |
 | `styles.css` | Tampilan (mode terang default, mode gelap lewat tombol di header) |
-| `app.js` | Semua layar, validasi, penyimpanan offline, simulasi kirim |
-| `data.js` | Data dasar: kapal, petugas, pelabuhan, kategori (isinya contoh) |
+| `app.js` | Semua layar, validasi, penyimpanan offline, kirim/ambil data Supabase |
+| `config.js` | Alamat dan kunci publishable Supabase (kosong = mode prototipe) |
+| `vendor/supabase.js` | Library supabase-js 2.120.0 (MIT), disimpan lokal supaya jalan offline |
+| `supabase/migrations/` | Skema database, aturan akses (RLS), dan bucket Storage |
+| `data.js` | Data dasar: pelabuhan, muatan, kategori; kapal & petugas contoh untuk mode prototipe |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Supaya bisa dipasang dan dibuka tanpa sinyal |
 
 ## Lokasi dan cuaca otomatis (gratis, tanpa API key)
@@ -30,19 +37,16 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 ## Masuk petugas
 
 - Petugas memilih namanya, lalu mengetik **NRP**. Aplikasi baru masuk kalau NRP cocok dengan nama yang dipilih. Huruf besar/kecil, spasi, dan tanda hubung diabaikan.
-- Salah 5 kali berturut-turut: login dikunci 60 detik di HP itu.
-- NRP contoh di `data.js`: `PTG-001` sampai `PTG-040` (kolom `nip`). Ganti dengan NRP asli. Petugas baru dari halaman Penugasan wajib diisi NRP-nya.
-- Sama seperti password supervisor, ini penghalang di sisi HP saja; daftar NRP ikut terunduh ke HP. Untuk pemakaian resmi, cocokkan NRP di server.
+- **Mode server**: NRP dicek di server (fungsi `masuk_petugas`). HP petugas tidak pernah menerima NRP, HP, atau KTP siapa pun. Salah 10 kali dalam 15 menit: dikunci 15 menit. Perlu sinyal saat masuk pertama kali.
+- **Mode prototipe**: dicek di HP; salah 5 kali, dikunci 60 detik. NRP contoh di `data.js`: `PTG-001` sampai `PTG-040`.
 
 ## Dashboard supervisor
 
 - Setiap kartu kapal menampilkan semua checkpoint di gambar kapalnya, jumlah dan posisinya sama dengan halaman Checkpoint: hijau = aman, merah = ada temuan, abu-abu = belum diperiksa pada shift yang sedang berjalan.
 - Di bawah nama kapal ada status patroli shift berjalan: **Belum mulai**, **Berjalan** (draf patroli sudah mulai diisi, dengan jumlah titik yang sudah diperiksa), atau **Selesai** (laporan terkirim, dengan jamnya). Security level tetap terlihat di tabel Kepatuhan hari ini.
-- Prototipe: status Berjalan hanya terbaca dari draf di HP yang sama, karena draf belum dikirim ke server.
-
-- Dikunci dengan password. Di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Untuk mengganti password, hitung hash baru lalu ganti nilainya.
-- Sesi supervisor berakhir saat tab browser ditutup, atau lewat tombol keluar di pojok kanan atas.
-- Ini penghalang di sisi HP saja: data tetap tersimpan di perangkat. Untuk pemakaian resmi, kunci datanya di server (mis. Supabase Auth + Row Level Security).
+- Status Berjalan: di mode server dikirim HP petugas saat mengisi patroli; di mode prototipe hanya terbaca dari draf di HP yang sama.
+- **Mode server**: supervisor masuk dengan email + password (akun Supabase yang terdaftar di tabel `supervisor`, lihat DEPLOY-SUPABASE.md). Data dimuat ulang tiap menit. Saat keluar, data pribadi petugas dihapus dari perangkat.
+- **Mode prototipe**: dikunci password; di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Sesi berakhir saat tab ditutup.
 
 ## Data petugas (supervisor)
 
@@ -50,23 +54,23 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - **Impor Excel** (.xlsx): membaca lembar pertama yang punya judul kolom NAMA dan NRP. Kolom lain seperti RUTE dilewati, dan sel kapal yang digabung (merge) ikut terbaca. Kapal yang belum ada di Data kapal ditambahkan otomatis. Pilihannya: ganti semua data petugas, atau tambahkan dan perbarui berdasarkan NRP.
 - No KTP yang di Excel tersimpan sebagai angka (bukan teks) ditandai ⚠, karena Excel hanya menyimpan 15 digit dan digit terakhirnya bisa berubah jadi 0. Tanda hilang setelah datanya disimpan lewat Ubah.
 - No KTP di tabel hanya tampil 4 angka terakhir; nomor lengkap ada di formulir Ubah.
-- **Jangan masukkan data personel asli ke repo ini** (repo publik). Data asli cukup diimpor dari Excel di perangkat supervisor; tersimpan di localStorage perangkat itu saja.
+- **Jangan masukkan data personel asli ke repo ini** (repo publik). Data asli diimpor dari Excel lewat aplikasi; di mode server tersimpan di Supabase dan hanya bisa dibaca supervisor.
 
 ## Shift dan penugasan
 
 - Shift 1: 06.00–18.00. Shift 2: 18.00–06.00 (tanggal shift = tanggal mulai). Shift yang sudah lewat terkunci: isian yang sempat disimpan hanya bisa dilihat.
 - Halaman **Penugasan petugas** (supervisor) mengatur petugas di tiap kapal per bulan. Bulan tanpa data meneruskan susunan bulan sebelumnya. Bulan lalu hanya bisa dilihat; "Kosongkan semua" hanya untuk bulan perencanaan.
 - Petugas yang off duty bulan berjalan tidak bisa masuk. Petugas baru dari form supervisor masuk ke daftar off duty.
-- Prototipe: penugasan dan petugas baru tersimpan di perangkat supervisor saja. Untuk 20 kapal, simpan di server supaya HP petugas ikut berubah.
+- Mode server: penugasan tersimpan di Supabase dan HP petugas ikut berubah (dimuat ulang tiap 5 menit dan saat ada sinyal).
 
-## Batasan prototipe
+## Laporan dan offline
 
-- Laporan disimpan di HP (IndexedDB). "Terkirim" masih simulasi; belum ada server.
-- Dashboard memakai data contoh untuk kapal yang belum punya laporan di perangkat ini.
-- Notifikasi Telegram, scan QR di titik patroli, dan arsip foto ke cloud belum dibuat.
+- Laporan selalu disimpan dulu di HP (IndexedDB), lalu dikirim saat ada sinyal. Foto dan PDF diunggah ke bucket Storage `laporan`; di database hanya tersimpan path-nya.
+- HP petugas juga mengambil laporan kapalnya dari 3 hari terakhir, jadi rekan satu kapal melihat patroli yang sudah dikirim.
+- Mode prototipe: "Terkirim" hanya simulasi, dan dashboard memakai data contoh untuk kapal yang belum punya laporan.
 
 ## Langkah berikutnya
 
-1. Supabase: tabel `laporan`, `aktivitas`, `dokumen`; foto ke Cloudflare R2.
-2. Ganti fungsi `sync()` di `app.js` dengan unggah sungguhan.
-3. Bot Telegram untuk temuan Darurat, LOP, dan kapal yang belum lapor.
+1. Bot Telegram untuk temuan Darurat, LOP, dan kapal yang belum lapor.
+2. Scan QR di titik patroli.
+3. CAPTCHA (Cloudflare Turnstile) untuk login anonim, bila aplikasi dibuka untuk umum.

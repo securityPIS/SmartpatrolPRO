@@ -1,4 +1,6 @@
-// SmartPatrol OPR — prototipe PWA. Data disimpan di perangkat (IndexedDB); pengiriman ke server masih simulasi.
+// SmartPatrol OPR — PWA pelaporan pengamanan kapal.
+// Mode server (config.js berisi alamat Supabase): laporan, foto, dan data master tersimpan di Supabase; HP menyimpan salinan untuk offline.
+// Mode prototipe (config.js kosong): semua data hanya di perangkat ini dan pengiriman disimulasikan.
 {
 'use strict';
 
@@ -18,11 +20,27 @@ const tz = () => { const o = -new Date().getTimezoneOffset() / 60; return { 7: '
 const initials = n => n.split(' ').map(w => w[0]).slice(0, 2).join('');
 const getP = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
 const setP = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => (a[k] ??= {}), o)[last] = v; };
+/* ---------- Supabase ---------- */
+const CFG = window.SP_CONFIG || {};
+const CLOUD = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase?.createClient);
+// Dua sesi terpisah di satu HP: petugas (sesi anonim yang lolos cek NRP) dan supervisor (email + password).
+const sbOpt = key => ({ auth: { storageKey: key, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+const sbP = CLOUD ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, sbOpt('sp-auth-petugas')) : null;
+const sbS = CLOUD ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, sbOpt('sp-auth-supervisor')) : null;
+
+// Penyimpanan lokal. Mode server memakai awalan terpisah supaya tidak tercampur data prototipe di HP yang sama.
+// LS.diam = true saat menyalin data dari server, supaya tidak dikirim balik ke server.
+const lsKey = k => (k === 'theme' || !CLOUD ? 'sp.' : 'spc.') + k;
 const LS = {
-  get: (k, d) => { try { const v = localStorage.getItem('sp.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => localStorage.setItem('sp.' + k, JSON.stringify(v)),
-  del: k => localStorage.removeItem('sp.' + k),
+  diam: false,
+  get: (k, d) => { try { const v = localStorage.getItem(lsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => { localStorage.setItem(lsKey(k), JSON.stringify(v)); if (CLOUD && !LS.diam) awanUbah(k); },
+  del: k => localStorage.removeItem(lsKey(k)),
 };
+// Data master yang diubah supervisor dan antrean kirimnya ke server (lihat dorongAwan).
+const AWAN = ['kapal', 'dataPetugas', 'tugas', 'titik', 'closed'];
+const antreAwan = new Set(CLOUD ? LS.get('antreAwan', []) : []);
+let supAktif = false; // mode server: sesi supervisor aktif di HP ini
 const byCreated = (a, b) => b.createdAt.localeCompare(a.createdAt);
 const byMulai = (a, b) => b.data.mulai.at.localeCompare(a.data.mulai.at);
 
@@ -155,14 +173,15 @@ const shipName = id => KAPAL.find(k => k.id === id)?.nama || '';
 
 /* ---------- Data kapal (dikelola supervisor) ---------- */
 // Daftar kapal yang sudah diubah supervisor disimpan di HP ini dan menggantikan daftar dasar di data.js.
-{ const s = LS.get('kapal', null); if (Array.isArray(s) && s.length) KAPAL.splice(0, KAPAL.length, ...s); }
+{ const s = LS.get('kapal', null); if (CLOUD) KAPAL.splice(0, KAPAL.length, ...(Array.isArray(s) ? s : [])); else if (Array.isArray(s) && s.length) KAPAL.splice(0, KAPAL.length, ...s); }
 const simpanKapal = () => LS.set('kapal', KAPAL);
 const JENIS_KAPAL = ['Oil Tanker', 'Product Tanker', 'Chemical Tanker', 'LPG Carrier', 'Tugboat', 'Barge'];
 
 /* ---------- Penugasan petugas per bulan ---------- */
 // Data petugas yang dikelola supervisor (halaman Data petugas) disimpan di HP ini dan menggantikan daftar contoh di data.js.
 // Versi lama hanya menyimpan petugas tambahan (petugasBaru); itu digabung ke daftar dasar.
-{ const s = LS.get('dataPetugas', null); if (Array.isArray(s) && s.length) PETUGAS.splice(0, PETUGAS.length, ...s); else PETUGAS.push(...LS.get('petugasBaru', [])); }
+// Mode server: daftar dari server (salinan terakhir), tidak pernah data contoh.
+{ const s = LS.get('dataPetugas', null); if (CLOUD) PETUGAS.splice(0, PETUGAS.length, ...(Array.isArray(s) ? s : [])); else if (Array.isArray(s) && s.length) PETUGAS.splice(0, PETUGAS.length, ...s); else PETUGAS.push(...LS.get('petugasBaru', [])); }
 const simpanPetugas = () => { LS.set('dataPetugas', PETUGAS); LS.del('petugasBaru'); };
 const bulanKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const geserBulan = (m, n) => { const [y, mo] = m.split('-').map(Number); return bulanKey(new Date(y, mo - 1 + n, 1)); };
@@ -188,7 +207,7 @@ const online =() => navigator.onLine && !LS.get('offline', false);
 /* ---------- Penyimpanan (IndexedDB) ---------- */
 let dbp;
 const db = () => (dbp ??= new Promise((res, rej) => {
-  const r = indexedDB.open('smartpatrol-opr', 1);
+  const r = indexedDB.open(CLOUD ? 'smartpatrol-cloud' : 'smartpatrol-opr', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('reports', { keyPath: 'id' });
   r.onsuccess = () => res(r.result);
   r.onerror = () => rej(r.error);
@@ -203,15 +222,159 @@ const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, pe
 let syncing = false;
 async function sync() {
   if (!online() || syncing) return;
-  const q = R.filter(r => r.sync === 'antri');
+  const q = R.filter(r => r.sync === 'antri').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (!q.length) return;
   syncing = true; updSync();
-  await new Promise(r => setTimeout(r, 900)); // simulasi unggah ke server
-  if (!online()) { syncing = false; updSync(); return; }
-  for (const r of q) { r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); }
+  let n = 0, gagal = null;
+  if (CLOUD) {
+    for (const r of q) {
+      try { await kirimLaporan(r); r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; updSync(); }
+      catch (e) { gagal = e; break; }
+    }
+  } else {
+    await new Promise(r => setTimeout(r, 900)); // simulasi unggah ke server
+    if (online()) for (const r of q) { r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; }
+  }
   syncing = false; updSync();
-  toast(q.length > 1 ? `${q.length} laporan terkirim` : 'Laporan terkirim');
-  if (['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
+  if (n) toast(n > 1 ? `${n} laporan terkirim` : 'Laporan terkirim');
+  if (gagal) { console.warn('Kirim laporan gagal', gagal); toast(pesanAwan(gagal, 'Laporan belum terkirim')); }
+  if (n && ['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
+}
+
+/* ---------- Server (Supabase): kirim & ambil ---------- */
+const pesanAwan = (e, awal) => {
+  const m = String(e?.message || e || '');
+  if (/row-level security|violates|42501|JWT|not authenticated|tanpa sesi/i.test(m + (e?.code || ''))) return `${awal}: sesi petugas berakhir. Ganti petugas lalu masuk lagi dengan NRP.`;
+  if (/fetch|network|Failed|timeout/i.test(m)) return `${awal}: sinyal terputus. Dicoba lagi otomatis.`;
+  return `${awal}: ${m.slice(0, 120)}`;
+};
+// Semua objek berkas (foto/PDF) di dalam laporan: objek yang punya src data: atau path di Storage.
+function berkasDi(o, out = []) {
+  if (Array.isArray(o)) o.forEach(x => berkasDi(x, out));
+  else if (o && typeof o === 'object') { if (typeof o.src === 'string' || typeof o.path === 'string') out.push(o); else Object.values(o).forEach(x => berkasDi(x, out)); }
+  return out;
+}
+const extOf = t => (t === 'application/pdf' ? 'pdf' : t === 'image/png' ? 'png' : 'jpg');
+async function kirimLaporan(r) {
+  // 1. Foto & dokumen ke Storage: <kapal>/<laporan>/<id berkas>. Yang sudah terunggah (punya path) dilewati.
+  for (const f of berkasDi(r.data)) {
+    if (f.path || !f.src?.startsWith('data:')) continue;
+    f.pid ||= uid();
+    const path = `${r.kapalId}/${r.id}/${f.pid}.${extOf(f.type)}`, blob = await (await fetch(f.src)).blob();
+    const { error } = await sbP.storage.from('laporan').upload(path, blob, { contentType: f.type || blob.type, upsert: true });
+    if (error) throw error;
+    f.path = path; await putR(r);
+  }
+  // 2. Rekaman laporan tanpa isi berkas (cukup path-nya).
+  const isi = JSON.parse(JSON.stringify(r, function (k, v) { return k === 'src' && this.path ? undefined : v; }));
+  delete isi.sync; delete isi.serverAt;
+  const row = { id: r.id, jenis: r.type, kapal_id: r.kapalId, petugas_id: r.petugasId, petugas_nama: r.petugasNama, dibuat: r.createdAt, diubah: r.updatedAt || null, isi };
+  // Laporan yang sudah ada di server (mis. aktivitas yang diselesaikan rekan) diperbarui, bukan dibuat ulang.
+  const q = r.serverAt ? sbP.from('laporan').update(row).eq('id', r.id).select('id') : sbP.from('laporan').upsert(row).select('id');
+  const { data, error } = await q;
+  if (error) throw error;
+  if (!data?.length) throw new Error('row-level security: laporan tidak bisa diperbarui');
+}
+// Isi src berkas dari server dengan tautan bertanda tangan (berlaku 7 hari).
+async function isiSrc(sb, recs) {
+  const fs = recs.flatMap(r => berkasDi(r.data)).filter(f => f.path && !f.src), paths = [...new Set(fs.map(f => f.path))];
+  for (let i = 0; i < paths.length; i += 100) {
+    const { data } = await sb.storage.from('laporan').createSignedUrls(paths.slice(i, i + 100), 7 * 86400);
+    (data || []).forEach(d => { if (d.signedUrl) fs.filter(f => f.path === d.path).forEach(f => { f.src = d.signedUrl; }); });
+  }
+}
+// Ambil laporan dari server (petugas: kapalnya sendiri; supervisor: semua) lalu gabungkan dengan salinan di HP.
+async function tarikLaporan(sb, hari) {
+  const since = new Date(Date.now() - hari * 864e5).toISOString();
+  const { data, error } = await sb.from('laporan').select('isi, diterima').gte('dibuat', since).order('dibuat', { ascending: false }).limit(2000);
+  if (error) throw error;
+  const baru = [];
+  for (const row of data) {
+    const r = { ...row.isi, sync: 'terkirim', serverAt: row.diterima }, lokal = R.find(x => x.id === r.id);
+    if (lokal?.sync === 'antri') continue; // perubahan di HP ini belum terkirim: pakai yang lokal
+    if (lokal && (lokal.updatedAt || lokal.createdAt) === (r.updatedAt || r.createdAt) && lokal.serverAt) continue;
+    if (lokal) { const src = Object.fromEntries(berkasDi(lokal.data).filter(f => f.pid && f.src).map(f => [f.pid, f.src])); berkasDi(r.data).forEach(f => { if (!f.src && src[f.pid]) f.src = src[f.pid]; }); }
+    baru.push(r);
+  }
+  await isiSrc(sb, baru);
+  for (const r of baru) await save(r);
+  return baru.length;
+}
+async function sesiPetugas() {
+  const { data } = await sbP.auth.getSession(); if (data.session) return data.session;
+  const r = await sbP.auth.signInAnonymously(); if (r.error) throw r.error;
+  return r.data.session;
+}
+// Data master: kapal, checkpoint, penugasan, petugas. Supervisor menerima data petugas lengkap; HP petugas hanya nama & pangkat.
+let BERJALAN = [];
+async function tarikMaster() {
+  if (antreAwan.size) await dorongAwan(); // kirim dulu perubahan supervisor yang tertunda
+  if (antreAwan.size) return;
+  const sup = supOk(), sb = sup ? sbS : sbP;
+  if (!sup) await sesiPetugas();
+  const res = await Promise.all([
+    sb.from('kapal').select('*').order('urutan'),
+    sb.from('pengaturan').select('nilai').eq('kunci', 'titik').maybeSingle(),
+    sb.from('penugasan_bulan').select('bulan'),
+    sb.from('penugasan').select('bulan, petugas_id, kapal_id'),
+    sup ? sb.from('petugas').select('*').order('urutan') : sb.rpc('daftar_petugas'),
+    sup ? sb.from('temuan_selesai').select('id') : null,
+    sup ? sb.from('patroli_berjalan').select('*').gte('tanggal', ymd(new Date(Date.now() - 2 * 864e5))) : null,
+  ]);
+  const err = res.find(x => x?.error); if (err) throw err.error;
+  const [k, t, pb, pg, pt, ts, bj] = res;
+  LS.diam = true;
+  try {
+    KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [] })));
+    LS.set('kapal', KAPAL);
+    if (Array.isArray(t.data?.nilai) && t.data.nilai.length) { TITIK.splice(0, TITIK.length, ...t.data.nilai); LS.set('titik', TITIK); }
+    const tugas = Object.fromEntries(pb.data.map(b => [b.bulan, Object.fromEntries(KAPAL.map(x => [x.id, []]))]));
+    pg.data.forEach(x => (tugas[x.bulan][x.kapal_id] ||= []).push(x.petugas_id));
+    LS.set('tugas', tugas);
+    PETUGAS.splice(0, PETUGAS.length, ...pt.data.map(x => ({ id: x.id, nama: x.nama, pangkat: x.pangkat || '', ...(x.kapal_awal ? { kapal: x.kapal_awal } : {}),
+      ...(sup ? { nip: x.nrp, hp: x.hp || '', ttl: x.ttl || '', ktp: x.ktp || '', wearpack: x.wearpack || '', sepatu: x.sepatu || '', satuan: x.satuan || '', ...(x.ktp_cek ? { ktpCek: 1 } : {}) } : {}) })));
+    LS.set('dataPetugas', PETUGAS);
+    if (ts) LS.set('closed', ts.data.map(x => x.id));
+    if (bj) BERJALAN = bj.data;
+  } finally { LS.diam = false; }
+  if (me) { const p = PETUGAS.find(x => x.id === me.id); me = p ? asMe(p) : null; if (!me?.kapal) { me = null; F = null; LS.del('petugas'); } }
+}
+
+/* ---------- Server: perubahan supervisor ---------- */
+// Setiap perubahan data master di HP supervisor dicatat lalu dikirim berurutan (kapal → petugas → penugasan → checkpoint → temuan).
+let awanTimer;
+function awanUbah(k) {
+  if (!AWAN.includes(k) || !supOk()) return;
+  antreAwan.add(k); localStorage.setItem(lsKey('antreAwan'), JSON.stringify([...antreAwan]));
+  clearTimeout(awanTimer); awanTimer = setTimeout(dorongAwan, 600);
+}
+let mendorong = null;
+function dorongAwan() { return (mendorong ||= dorong().finally(() => { mendorong = null; })); }
+async function dorong() {
+  if (!antreAwan.size || !navigator.onLine || !supOk()) return;
+  try {
+    for (const k of AWAN.filter(x => antreAwan.has(x))) {
+      const r = k === 'kapal' ? await sbS.rpc('simpan_kapal', { data: KAPAL })
+        : k === 'dataPetugas' ? await sbS.rpc('simpan_petugas', { data: PETUGAS })
+        : k === 'tugas' ? await sbS.rpc('simpan_penugasan', { data: LS.get('tugas', {}) })
+        : k === 'titik' ? await sbS.from('pengaturan').upsert({ kunci: 'titik', nilai: TITIK, diubah: new Date().toISOString() })
+        : await sbS.from('temuan_selesai').upsert(LS.get('closed', []).map(id => ({ id })), { onConflict: 'id', ignoreDuplicates: true });
+      if (r.error) throw r.error;
+      antreAwan.delete(k); localStorage.setItem(lsKey('antreAwan'), JSON.stringify([...antreAwan]));
+    }
+  } catch (e) { console.warn('Simpan ke server gagal', e); toast(pesanAwan(e, 'Perubahan belum tersimpan di server')); }
+}
+
+/* ---------- Server: status patroli yang sedang diisi ---------- */
+let bjTimer;
+function laporBerjalan(f) {
+  if (!CLOUD || !me || f?.kind !== 'rutin') return;
+  clearTimeout(bjTimer);
+  bjTimer = setTimeout(async () => {
+    const status = statusDraf(f); if (!status || !online()) return;
+    const { error } = await sbP.from('patroli_berjalan').upsert({ kapal_id: f.kapal, shift: f.key, tanggal: f.tanggal, petugas_id: me.id, status, diubah: new Date().toISOString() });
+    if (error) console.warn('Status patroli berjalan gagal dikirim', error);
+  }, 2500);
 }
 function syncBadge() {
   const q = R.filter(r => r.sync === 'antri').length;
@@ -315,7 +478,7 @@ async function stamp(file, label, wm) {
     x.font = `${Math.round(fs * 0.82)}px "Instrument Sans", system-ui, sans-serif`;
     x.fillText(`${ymd(now)} ${hm(now)} ${tz()} ∙ ${pos ? `${pos.lat}, ${pos.lng}${pos.acc ? ` (±${pos.acc} m)` : ' (perkiraan)'}` : 'Lokasi tidak tersedia'} ∙ ${me.nama}`, p, h - p);
   }
-  return { type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.72), at: now.toISOString() };
+  return { pid: uid(), type: 'image/jpeg', src: c.toDataURL('image/jpeg', 0.72), at: now.toISOString() };
 }
 const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 
@@ -536,7 +699,7 @@ const vPilih = () => ({
 <div class="combo-f">${ic('user')}<input id="q" role="combobox" aria-expanded="false" aria-controls="opts" aria-autocomplete="list" placeholder="Ketik huruf awal nama Anda" autocomplete="off" value="${esc(Q)}"><button type="button" class="caret" data-act="toggleOpts" tabindex="-1" aria-label="Tampilkan daftar nama">${ic('chevd')}</button></div>
 <ul id="opts" class="opts" role="listbox" aria-label="Daftar petugas" hidden></ul>
 </div>
-<small class="note-s">Nama petugas dan kapal di daftar ini adalah contoh.</small>
+${CLOUD ? (PETUGAS.length ? '' : `<small class="note-s">${esc(awanErr || 'Daftar petugas belum termuat. Pastikan ada sinyal; daftar dimuat otomatis.')}</small>`) : '<small class="note-s">Nama petugas dan kapal di daftar ini adalah contoh.</small>'}
 <div id="assign">${assignBox()}</div>
 </section>
 <p class="foot"><a href="#/dashboard">${ic('grid', 18)} Masuk sebagai supervisor</a></p>`,
@@ -634,6 +797,7 @@ function saveDraft() {
     if (old && (old.key !== F.key || old.tanggal !== F.tanggal)) { try { LS.set('prev.' + draftKey(), old); } catch { LS.del('prev.' + draftKey()); } }
     LS.set(draftKey(), F);
   } catch { /* kuota penuh: draf tidak tersimpan */ }
+  laporBerjalan(F);
 }
 let dtimer; const saveDraftSoon = () => { clearTimeout(dtimer); dtimer = setTimeout(saveDraft, 400); };
 const newRutin = (key, tanggal) => ({
@@ -1012,7 +1176,7 @@ function fleet() {
   const now = new Date(), day = slotNow(now).tanggal;
   const drafts = draftKapal(day);
   return KAPAL.map((k, i) => {
-    const real = R.filter(r => r.kapalId === k.id), demo = !real.length;
+    const real = R.filter(r => r.kapalId === k.id), demo = !real.length && !CLOUD;
     const slot = key => {
       const si = slotInfo(key, day), rep = real.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
       if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep };
@@ -1046,19 +1210,25 @@ function fleet() {
   });
 }
 // Patroli yang sedang berjalan = draf patroli rutin yang sudah mulai diisi tapi belum dikirim.
-// Prototipe: draf hanya terbaca bila petugas mengisi di HP yang sama. Hasil: { kapalId: { shift: { titikKey: status } } }.
+// Prototipe: draf hanya terbaca bila petugas mengisi di HP yang sama; mode server: dari HP petugas lewat Supabase.
+// Hasil: { kapalId: { shift: { titikKey: status } } }.
+// Status tiap checkpoint dari satu draf patroli; null bila draf belum mulai diisi.
+function statusDraf(d) {
+  if (!d || d.kind !== 'rutin' || d.v !== 2 || !Array.isArray(d.t)) return null;
+  const old = d.tk || TITIK_V1, by = Object.fromEntries(old.map((k, i) => [k, d.t[i]]).filter(([, t]) => t));
+  const kosong = { items: {}, lain: '', foto: [], catatan: '', tm: {}, total: '', menyala: '' };
+  const f = { ...d, t: TITIK.map(T => ({ ...kosong, ...by[T.key] })) };
+  const mulai = f.h?.kondisi || f.t.some(t => Object.keys(t.items).length || t.foto.length || t.lain);
+  if (!mulai) return null;
+  return withF(f, () => Object.fromEntries(TITIK.map((T, i) => [T.key, noItems(i).length ? 'temuan' : errRutin(i + 1).length ? 'belum' : 'aman'])));
+}
 function draftKapal(day) {
   const out = {};
+  // Mode server: dari tabel patroli_berjalan (dikirim HP petugas saat mengisi).
+  if (CLOUD) { BERJALAN.filter(b => b.tanggal === day).forEach(b => { (out[b.kapal_id] ||= {})[b.shift] = b.status; }); return out; }
   PETUGAS.forEach(p => {
-    const d = LS.get('draft.' + p.id);
-    if (!d || d.kind !== 'rutin' || d.v !== 2 || d.tanggal !== day || !Array.isArray(d.t)) return;
-    const old = d.tk || TITIK_V1, by = Object.fromEntries(old.map((k, i) => [k, d.t[i]]).filter(([, t]) => t));
-    const kosong = { items: {}, lain: '', foto: [], catatan: '', tm: {}, total: '', menyala: '' };
-    const f = { ...d, t: TITIK.map(T => ({ ...kosong, ...by[T.key] })) };
-    const mulai = f.h?.kondisi || f.t.some(t => Object.keys(t.items).length || t.foto.length || t.lain);
-    if (!mulai) return;
-    const st = withF(f, () => Object.fromEntries(TITIK.map((T, i) => [T.key, noItems(i).length ? 'temuan' : errRutin(i + 1).length ? 'belum' : 'aman'])));
-    (out[d.kapal] ||= {})[d.key] = st;
+    const d = LS.get('draft.' + p.id), st = d?.tanggal === day ? statusDraf(d) : null;
+    if (st) (out[d.kapal] ||= {})[d.key] = st;
   });
   return out;
 }
@@ -1096,7 +1266,7 @@ function vDashboard() {
   return {
     wide: true, nav: false, cls: 'dash', title: 'Dashboard supervisor', sub: `${tglPanjang(now)} ∙ diperbarui ${hm(now)}`,
     right: supRight('dashboard'),
-    body: `<section class="dhero"><h1>${head}</h1>
+    body: !n ? `<section class="dhero"><h1>Belum ada kapal</h1><p>Mulai dengan mengimpor daftar personel dari Excel di halaman <a href="#/petugas" style="color:inherit">Data petugas</a>. Kapal di kolom KAPAL ikut ditambahkan otomatis.</p></section>` : `<section class="dhero"><h1>${head}</h1>
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div><b>${runN}</b><span>aktivitas berjalan</span></div></div>
 <div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${cpShip(cpStates(x, s.key))}<b title="${esc(x.k.nama)}">${esc(x.k.nama)}</b><div class="fs-st"><i class="pst ${pstOf(x[s.key])}">${PST[pstOf(x[s.key])]}</i><small>${pstInfo(x[s.key], si)}</small></div></div>`).join('')}</div>
 <p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span></p></section>
@@ -1105,7 +1275,7 @@ function vDashboard() {
       return `<tr><td><b>${esc(x.k.nama)}</b><small>${esc(x.k.jenis)}</small></td><td data-l="Security level">${x.sec ? `${secPill(x.sec.l)}${x.sec.at ? `<small>per ${hm(x.sec.at)} ∙ ${tgl(x.sec.at)}</small>` : ''}` : none}</td><td data-l="${SLOTS.pagi.label}">${pillSt(x.pagi)}</td><td data-l="${SLOTS.malam.label}">${pillSt(x.malam)}</td><td data-l="Aktivitas">${x.run.length ? x.run.map(r => `${esc(r.nama)} <small>sejak ${hm(r.at)}</small>`).join('') : none}</td><td data-l="Temuan">${nf ? `<span class="pill bad">${nf} terbuka</span>` : none}</td></tr>`;
     }).join('')}</tbody></table></div></section>
 <aside><h2 class="sec">Temuan terbuka</h2>${fs.length ? fs.map(fcard).join('') : '<p class="empty">Tidak ada temuan terbuka.</p>'}</aside></div>
-<p class="note">Prototipe: kapal yang belum punya laporan dari perangkat ini memakai data contoh supaya dashboard terlihat terisi.</p>`,
+${CLOUD ? '' : '<p class="note">Prototipe: kapal yang belum punya laporan dari perangkat ini memakai data contoh supaya dashboard terlihat terisi.</p>'}`,
   };
 }
 
@@ -1154,7 +1324,7 @@ ${pgErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(pgErr)}</p>` :
 <label class="lbl" for="pgNama">Nama lengkap <b class="req">*</b></label><input id="pgNama" autocomplete="off" placeholder="Contoh: Fajar Nugroho">
 <label class="lbl" for="pgNip">NRP <b class="req">*</b></label><input id="pgNip" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Contoh: ${esc(nipBaru())}"><small class="note-s">Dipakai petugas untuk masuk aplikasi.</small>
 <button type="submit" class="btn primary">${ic('plus', 18)} Tambah petugas</button></form></aside></div>
-<p class="note">Prototipe: penugasan tersimpan di perangkat ini. Untuk dipakai ${KAPAL.length} kapal, simpan penugasan di server supaya HP petugas ikut berubah.</p>`,
+${CLOUD ? '' : `<p class="note">Prototipe: penugasan tersimpan di perangkat ini. Untuk dipakai ${KAPAL.length} kapal, simpan penugasan di server supaya HP petugas ikut berubah.</p>`}`,
   };
 }
 let pgErr = '';
@@ -1187,7 +1357,7 @@ function vKapal() {
 <div class="pg-bar"><p><span><b>${KAPAL.length}</b> kapal</span>${jenis}</p>
 <div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari kapal, IMO, atau pelabuhan" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
 <div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>IMO</th><th>Call sign</th><th>Rute</th><th>Petugas bulan ini</th><th>Laporan</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
-<p class="note">Prototipe: data kapal tersimpan di perangkat ini. Menghapus kapal tidak menghapus laporan lamanya.</p>`,
+<p class="note">${CLOUD ? '' : 'Prototipe: data kapal tersimpan di perangkat ini. '}Menghapus kapal tidak menghapus laporan lamanya.</p>`,
   };
 }
 // Lembar tambah / ubah kapal. v = isian terakhir (saat ada kesalahan), supaya ketikan tidak hilang.
@@ -1273,7 +1443,7 @@ function vPetugas() {
 <div class="pg-bar"><p><span><b>${PETUGAS.length}</b> petugas</span><span><b>${on}</b> bertugas bulan ini</span><span><b>${PETUGAS.length - on}</b> off duty</span></p>
 <div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="ptq" type="search" placeholder="Cari nama, NRP, atau kapal" value="${esc(ptQ)}" aria-label="Cari petugas" autocomplete="off"></label></div></div>
 <div class="kp-list">${list.length ? `<div class="tw"><table class="stack pt-t"><thead><tr><th>No</th><th>Nama</th><th>Pangkat</th><th>NRP</th><th>No HP</th><th>Tempat/tgl lahir</th><th>No KTP</th><th>Wearpack</th><th>Sepatu</th><th>Satuan</th><th>Kapal</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${PETUGAS.length ? 'Tidak ada petugas yang cocok dengan pencarian.' : 'Belum ada petugas. Tambahkan satu per satu atau impor dari Excel.'}</p>`}</div>
-<p class="note">Impor Excel membaca kolom NO, NAMA, PANGKAT, NRP, NO HP, TEMPAT/TGL LAHIR, NO KTP, UKURAN WEARPACK, UKURAN SEPATU, SATUAN, dan KAPAL; kolom lain (mis. RUTE) dilewati. Prototipe: data petugas, termasuk No KTP dan HP, tersimpan di perangkat ini saja.</p>`,
+<p class="note">Impor Excel membaca kolom NO, NAMA, PANGKAT, NRP, NO HP, TEMPAT/TGL LAHIR, NO KTP, UKURAN WEARPACK, UKURAN SEPATU, SATUAN, dan KAPAL; kolom lain (mis. RUTE) dilewati. ${CLOUD ? 'No KTP, HP, dan NRP hanya bisa dibuka akun supervisor; HP petugas hanya menerima nama dan pangkat.' : 'Prototipe: data petugas, termasuk No KTP dan HP, tersimpan di perangkat ini saja.'}</p>`,
   };
 }
 // Lembar tambah / ubah petugas. v = isian terakhir saat ada kesalahan.
@@ -1458,7 +1628,7 @@ function vCheckpoint() {
 <div class="cp-map">${shipSVG({}, null, {})}</div>
 <div class="pg-bar"><p><span><b>${NT()}</b> checkpoint</span><span><b>${nb}</b> butir periksa</span></p></div>
 <div class="cp-list">${TITIK.map(card).join('')}</div>
-<p class="note">Prototipe: checkpoint tersimpan di perangkat ini. Laporan yang sudah dikirim tetap memakai daftar periksa saat laporan itu dibuat.</p>`,
+<p class="note">${CLOUD ? '' : 'Prototipe: checkpoint tersimpan di perangkat ini. '}Laporan yang sudah dikirim tetap memakai daftar periksa saat laporan itu dibuat.</p>`,
   };
 }
 // Lembar tambah / ubah checkpoint. v = isian terakhir (saat ada kesalahan / tambah butir), supaya ketikan tidak hilang.
@@ -1524,13 +1694,14 @@ function hapusCp(key) {
 // Kunci dashboard supervisor. Hanya hash SHA-256 password yang disimpan di kode.
 // Catatan: ini penghalang di sisi HP saja. Untuk pemakaian resmi, kunci data di server (mis. Supabase Auth).
 const SUP_HASH = '8ea2a5e5c0baa0a0a6ca5ae889f9ccf34b533712cead4e49436e3d825c87cae1';
-const supOk = () => sessionStorage.getItem('sp.sup') === SUP_HASH;
+const supOk = () => (CLOUD ? supAktif : sessionStorage.getItem('sp.sup') === SUP_HASH);
 let supErr = '';
 const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const vSupLogin = () => ({
   nav: false, top: '',
-  body: `<section class="hero login"><div class="brand"><img class="logo" src="logo.svg" alt="" width="44" height="44">SmartPatrol OPR<button type="button" class="ib" data-act="theme" style="margin-left:auto" aria-label="Ganti tema">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button></div>${shipSVG({}, null, { bare: 1 })}<h1>Dashboard supervisor</h1><p>Pantau kepatuhan patroli dan temuan dari ${KAPAL.length} kapal.</p></section>
+  body: `<section class="hero login"><div class="brand"><img class="logo" src="logo.svg" alt="" width="44" height="44">SmartPatrol OPR<button type="button" class="ib" data-act="theme" style="margin-left:auto" aria-label="Ganti tema">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button></div>${shipSVG({}, null, { bare: 1 })}<h1>Dashboard supervisor</h1><p>Pantau kepatuhan patroli dan temuan ${KAPAL.length ? `dari ${KAPAL.length} kapal` : 'di seluruh armada'}.</p></section>
 <form class="login-card" data-form="sup" novalidate>
+${CLOUD ? `<label class="lbl" for="em">Email supervisor</label><div class="pw-f">${ic('user')}<input id="em" type="email" autocomplete="username" inputmode="email" placeholder="nama@perusahaan.co.id" required></div>` : ''}
 <label class="lbl" for="pw">Password supervisor</label>
 <div class="pw-f">${ic('lock')}<input id="pw" type="password" autocomplete="current-password" placeholder="Masukkan password" required><button type="button" class="caret" data-act="pwShow" aria-label="Tampilkan password">${ic('eye')}</button></div>
 ${supErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(supErr)}</p>` : ''}
@@ -1555,12 +1726,64 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.dataset.form !== 'sup') return;
   e.preventDefault();
+  if (CLOUD) return masukSupervisor($('#em').value.trim(), $('#pw').value, e.target.querySelector('[type=submit]'));
   const v = $('#pw').value;
   if (!v) { supErr = 'Password belum diisi.'; return render(); }
   if (!crypto.subtle) { supErr = 'Buka aplikasi lewat https supaya password bisa diperiksa.'; return render(); }
   if (await sha256(v) === SUP_HASH) { sessionStorage.setItem('sp.sup', SUP_HASH); supErr = ''; render(); scrollTo(0, 0); toast('Masuk sebagai supervisor'); }
   else { supErr = 'Password salah. Coba lagi.'; render(); $('#pw')?.focus(); }
 });
+
+// Mode server: login supervisor dengan akun Supabase yang terdaftar di tabel supervisor.
+async function masukSupervisor(email, pw, btn) {
+  const gagal = m => { supErr = m; render(); $(supErr.includes('Email') ? '#em' : '#pw')?.focus(); };
+  if (!email || !pw) return gagal(!email ? 'Email belum diisi.' : 'Password belum diisi.');
+  if (!navigator.onLine) return gagal('Perlu sinyal untuk masuk sebagai supervisor.');
+  if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Memeriksa…'; }
+  try {
+    const { error } = await sbS.auth.signInWithPassword({ email, password: pw });
+    if (error) return gagal(/invalid|credentials/i.test(error.message) ? 'Email atau password salah.' : pesanAwan(error, 'Gagal masuk'));
+    const ok = await cekSupervisor();
+    if (!ok) { await sbS.auth.signOut(); return gagal('Akun ini belum terdaftar sebagai supervisor. Minta admin menambahkannya.'); }
+    supAktif = true; supErr = '';
+    await tarikMaster(); await tarikLaporan(sbS, 7).catch(() => 0);
+    render(); scrollTo(0, 0); toast('Masuk sebagai supervisor');
+  } catch (e) { gagal(pesanAwan(e, 'Gagal masuk')); }
+}
+// Akun supervisor = punya baris di tabel supervisor (RLS: hanya baris milik sendiri yang terbaca).
+// Hasil: true / false, atau null bila server tidak bisa dihubungi.
+async function cekSupervisor() {
+  const { data, error } = await sbS.from('supervisor').select('user_id').limit(1);
+  return error ? null : data.length > 0;
+}
+async function keluarSupervisor() {
+  if (antreAwan.size && !confirm('Ada perubahan yang belum tersimpan di server. Tetap keluar? Perubahan itu akan hilang.')) return;
+  await sbS.auth.signOut().catch(() => {});
+  supAktif = false; antreAwan.clear(); LS.del('antreAwan');
+  // Data pribadi petugas tidak disimpan di HP setelah supervisor keluar.
+  LS.diam = true; LS.del('dataPetugas'); PETUGAS.length = 0; LS.diam = false;
+  render(); toast('Keluar dari dashboard supervisor');
+  tarikMaster().then(render).catch(() => {});
+}
+// Mode server: cek NRP di server (fungsi masuk_petugas). Mengisi nrpErr bila gagal.
+async function cekNrpServer(p) {
+  const v = $('#nrp')?.value || '';
+  if (!normNrp(v)) { nrpErr = 'NRP belum diisi.'; return false; }
+  if (!navigator.onLine) { nrpErr = 'Perlu sinyal untuk masuk. Coba lagi saat ada sinyal.'; return false; }
+  const btn = $('[data-act=masuk]'); if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Memeriksa NRP…'; }
+  try {
+    await sesiPetugas();
+    const { data, error } = await sbP.rpc('masuk_petugas', { p_petugas: p.id, p_nrp: v });
+    if (error) throw error;
+    if (data.ok) { nrpErr = ''; return true; }
+    nrpErr = data.alasan === 'terkunci' ? `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(data.detik / 60)} menit.`
+      : data.alasan === 'tidak_ada' ? 'Nama ini sudah tidak terdaftar. Muat ulang halaman.'
+      : `NRP tidak cocok dengan nama ${p.nama}.${data.sisa <= 5 ? ` Sisa ${data.sisa} percobaan.` : ''}`;
+  } catch (e) {
+    nrpErr = /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Tidak bisa memeriksa NRP');
+  }
+  return false;
+}
 
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'Aktivitas', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
@@ -1601,9 +1824,9 @@ function openMenu() {
   const m = $('#menu'), off = LS.get('offline', false);
   m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${esc(me.nama)}</b><small>${esc(kapal().nama)} ∙ ${esc(kapal().jenis)}</small></div>
 <button type="button" class="mi" data-act="ganti">${ic('user')}Ganti petugas</button>
-<button type="button" class="mi" data-act="offline" aria-pressed="${off}">${ic('wifi')}Simulasikan tanpa sinyal<span class="tog${off ? ' on' : ''}"></span></button>
+${CLOUD ? '' : `<button type="button" class="mi" data-act="offline" aria-pressed="${off}">${ic('wifi')}Simulasikan tanpa sinyal<span class="tog${off ? ' on' : ''}"></span></button>`}
 <a class="mi" href="#/dashboard">${ic('grid')}Dashboard supervisor</a>
-<button type="button" class="mi danger" data-act="reset">${ic('trash')}Hapus data prototipe di HP ini</button>
+${CLOUD ? '' : `<button type="button" class="mi danger" data-act="reset">${ic('trash')}Hapus data prototipe di HP ini</button>`}
 <button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
   m.showModal();
 }
@@ -1612,14 +1835,18 @@ const ACT = {
   theme: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; LS.set('theme', t); document.documentElement.dataset.theme = t; $('meta[name=theme-color]').content = t === 'dark' ? '#0a1630' : '#0b1f4b'; render(); },
   menu: openMenu,
   closeMenu: () => $('#menu').close(),
-  masuk: () => {
+  masuk: async () => {
     const p = asMe(PETUGAS.find(x => x.id === pickId)); if (!p) return;
     if (!p.kapal) return toast('Petugas ini off duty bulan ini.');
-    if (!cekNrp(p)) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
-    me = p; LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`);
+    if (!(CLOUD ? await cekNrpServer(p) : cekNrp(p))) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
+    me = p; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`);
   },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
-  ganti: () => { $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = me?.nama || ''; me = null; F = null; go('#/pilih'); },
+  ganti: () => {
+    const q = R.filter(r => r.sync === 'antri').length;
+    if (CLOUD && q) return toast(`Masih ada ${q} laporan yang belum terkirim. Tunggu sampai terkirim sebelum ganti petugas.`);
+    if (CLOUD) sbP.rpc('keluar_petugas').then(() => {}, () => {});
+    $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = me?.nama || ''; me = null; F = null; go('#/pilih'); },
   supMenu,
   supGo: el => { $('#menu').close(); go(el.dataset.h); scrollTo(0, 0); },
   supOutM: () => { $('#menu').close(); ACT.supOut(); },
@@ -1630,7 +1857,7 @@ const ACT = {
   cpItemAdd: () => { ubahCp(v => v.items.push(['', '', ''])); [...document.querySelectorAll('.cp-el input')].pop()?.focus(); },
   cpItemDel: el => ubahCp(v => v.items.splice(+el.dataset.i, 1)),
   cpItemMove: el => ubahCp(v => { const i = +el.dataset.i, j = i + +el.dataset.d; if (j >= 0 && j < v.items.length) [v.items[i], v.items[j]] = [v.items[j], v.items[i]]; }),
-  supOut: () => { sessionStorage.removeItem('sp.sup'); render(); toast('Keluar dari dashboard supervisor'); },
+  supOut: () => { if (CLOUD) return keluarSupervisor(); sessionStorage.removeItem('sp.sup'); render(); toast('Keluar dari dashboard supervisor'); },
   pwShow: el => { const i = $('#pw'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password'); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
@@ -1777,7 +2004,7 @@ $('#docin').addEventListener('change', async e => {
   for (const f of [...e.target.files]) {
     if (arr.length >= pending.max) break;
     try {
-      if (f.type === 'application/pdf') { if (f.size > 5e6) { toast('PDF maksimal 5 MB'); continue; } arr.push({ type: f.type, name: f.name, src: await readURL(f) }); }
+      if (f.type === 'application/pdf') { if (f.size > 5e6) { toast('PDF maksimal 5 MB'); continue; } arr.push({ pid: uid(), type: f.type, name: f.name, src: await readURL(f) }); }
       else arr.push({ ...(await stamp(f, '', false)), name: f.name });
     } catch { toast(`Berkas ${f.name} tidak bisa dibaca`); }
   }
@@ -1787,11 +2014,28 @@ $('#xlsin').addEventListener('change', e => imporFile(e.target.files[0]));
 $('#menu').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#viewer').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').close(); render(); scrollTo(0, 0); });
-window.addEventListener('online', () => { updSync(); sync(); });
+window.addEventListener('online', () => { updSync(); sync(); if (CLOUD) segarkan(); });
 window.addEventListener('offline', updSync);
 // Segarkan jam/status tiap menit; halaman password tidak ikut (agar ketikan tidak terhapus).
 setInterval(() => { const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (r === 'dashboard' && supOk())) render(); }, 60000);
 setInterval(locate, 180000);
+// Mode server: ambil data terbaru (supervisor tiap menit, HP petugas tiap 5 menit) dan kirim yang tertunda.
+// Halaman berisi formulir tidak dirender ulang supaya isian tidak hilang.
+const bolehRender = () => !$('#menu').open && (['home', 'riwayat', 'aktivitas', 'dokumen', 'dashboard', 'penugasan', 'kapal', 'petugas', 'checkpoint'].includes(route().r) || (!me && !pickId && ['pilih', ''].includes(route().r)));
+let segarKe = 0, awanErr = '';
+async function segarkan() {
+  if (!CLOUD || !navigator.onLine) return;
+  try {
+    if (supOk()) { await dorongAwan(); await tarikMaster(); await tarikLaporan(sbS, 7); }
+    else { await tarikMaster(); if (me) await tarikLaporan(sbP, 3); }
+    awanErr = ''; sync(); if (bolehRender()) render();
+  } catch (e) {
+    console.warn('Gagal mengambil data server', e);
+    awanErr = /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Data dari server belum termuat');
+    if (!PETUGAS.length && bolehRender()) render();
+  }
+}
+if (CLOUD) setInterval(() => { segarKe++; if (supOk() || segarKe % 5 === 0) segarkan(); }, 60000);
 
 /* ---------- Mulai ---------- */
 (async () => {
@@ -1799,8 +2043,14 @@ setInterval(locate, 180000);
   if (document.documentElement.dataset.theme === 'dark') $('meta[name=theme-color]').content = '#0a1630';
   if (!me) { const last = PETUGAS.find(p => p.id === LS.get('lastPetugas')); if (last) { pickId = last.id; Q = last.nama; } }
   try { R = await allR(); } catch { R = []; toast('Penyimpanan HP tidak tersedia; laporan tidak akan tersimpan.'); }
+  if (CLOUD) {
+    // Sesi supervisor tersimpan: anggap aktif (data dari server tetap dikunci RLS), lalu cek ulang di latar.
+    const { data } = await sbS.auth.getSession();
+    if (data.session) { supAktif = true; cekSupervisor().then(ok => { if (ok === false) keluarSupervisor(); }); }
+  }
   if (!location.hash) history.replaceState(null, '', me ? '#/home' : '#/pilih');
   render(); locate(); sync();
+  if (CLOUD) segarkan();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 }
