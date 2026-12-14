@@ -27,7 +27,16 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Tanpa internet: dipakai data terakhir yang tersimpan, atau petugas mengisi sendiri.
 - Koordinat kapal dikirim ke kedua layanan ini saat mengambil data. Pastikan hal ini disetujui IT/HSSE sebelum dipakai resmi.
 
+## Masuk petugas
+
+- Petugas memilih namanya, lalu mengetik **NRP**. Aplikasi baru masuk kalau NRP cocok dengan nama yang dipilih. Huruf besar/kecil, spasi, dan tanda hubung diabaikan.
+- Salah 5 kali berturut-turut: login dikunci 60 detik di HP itu.
+- NRP contoh di `data.js`: `PTG-001` sampai `PTG-040` (kolom `nip`). Ganti dengan NRP asli. Petugas baru dari halaman Penugasan wajib diisi NRP-nya.
+- Sama seperti password supervisor, ini penghalang di sisi HP saja; daftar NRP ikut terunduh ke HP. Untuk pemakaian resmi, cocokkan NRP di server.
+
 ## Dashboard supervisor
+
+- Setiap kartu kapal menampilkan semua checkpoint di gambar kapalnya, jumlah dan posisinya sama dengan halaman Checkpoint: hijau = aman, merah = ada temuan, abu-abu = belum diperiksa pada shift yang sedang berjalan.
 
 - Dikunci dengan password. Di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Untuk mengganti password, hitung hash baru lalu ganti nilainya.
 - Sesi supervisor berakhir saat tab browser ditutup, atau lewat tombol keluar di pojok kanan atas.

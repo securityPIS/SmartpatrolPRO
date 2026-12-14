@@ -438,7 +438,26 @@ function mk(k, st, act, nav) {
   return `<g class="mk ${st}${act ? ' act' : ''}${nav ? ' tap' : ''}"${a}><title>${n}: ${ST[st]}</title>${nav ? `<circle class="hit" cx="${x}" cy="${y}" r="17"/>` : ''}${act ? `<circle class="ring" cx="${x}" cy="${y}" r="15"/>` : ''}<circle class="dot2" cx="${x}" cy="${y}" r="9.5"/>${glyph}<text class="lb" x="${x}" y="${ly}">${n}</text></g>`;
 }
 const shipSVG = (states = {}, active = null, o = {}) => `<svg class="ship${o.sm ? ' sm' : ''}${o.nav ? ' navship' : ''}" viewBox="0 0 360 160"${o.shift ? ` data-k="${o.shift}"` : ''}${o.lihat ? ` data-t="${o.lihat}"` : ''} ${o.nav ? 'role="group"' : 'role="img"'} aria-label="Denah titik patroli di kapal${o.nav ? '. Ketuk titik untuk membukanya' : ''}">${BP_FRAME}${shipBody()}${o.bare ? '' : TITIK.map(({ key: k }) => mk(k, states[k] || 'belum', k === active, o.nav)).join('')}</svg>`;
-const miniShip = () => `<svg viewBox="22 48 328 68" aria-hidden="true">${shipBody()}</svg>`;
+// Kapal kecil di dashboard supervisor dengan semua checkpoint: hijau = aman, merah = ada temuan, abu = belum diperiksa.
+// Jumlah titik selalu sama dengan daftar checkpoint (halaman Checkpoint), di posisi yang sama dengan denah petugas.
+const CPS = { aman: 'aman', temuan: 'ada temuan', belum: 'belum diperiksa' };
+function cpShip(states) {
+  const n = { aman: 0, temuan: 0, belum: 0 };
+  const dots = TITIK.map(T => {
+    const st = states[T.key] || 'belum', [x, y] = T.pos || [180, 80];
+    n[st]++;
+    return `<circle class="cp ${st}" cx="${Math.min(340, Math.max(32, x))}" cy="${Math.min(114, Math.max(46, y))}" r="8"><title>${esc(T.nama)}: ${CPS[st]}</title></circle>`;
+  }).join('');
+  const lbl = `${TITIK.length} checkpoint: ${n.aman} aman, ${n.temuan} ada temuan, ${n.belum} belum diperiksa`;
+  return `<svg viewBox="22 38 328 84" role="img" aria-label="${lbl}">${shipBody()}${dots}</svg>`;
+}
+// Hasil tiap checkpoint dari laporan patroli shift ini. Kapal data contoh: semua aman kecuali titik temuan contohnya.
+function cpStates(x, key) {
+  const c = x[key], out = {};
+  if (c.rep) c.rep.data.titik.forEach(t => { out[t.key] = temuanTitik(t).length || t.status === 'temuan' ? 'temuan' : 'aman'; });
+  else if (x.demo && (c.st === 'ok' || c.st === 'late')) TITIK.forEach(T => { out[T.key] = DEMO_F[x.i]?.titik === T.nama ? 'temuan' : 'aman'; });
+  return out;
+}
 
 /* ---------- Helper laporan ---------- */
 const aktNama = r => (r.akt === 'lain' ? r.data.mulai.namaAkt || 'Lainnya' : r.akt === 'tamu' ? `Tamu ∙ ${r.data.mulai.nama}` : AKT[r.akt].nama);
@@ -479,11 +498,30 @@ function openOpts(open) {
 }
 function choose(id) {
   pickId = id; const p = PETUGAS.find(x => x.id === id); Q = p.nama; $('#q').value = p.nama;
-  openOpts(false); $('#assign').innerHTML = assignBox();
+  nrpErr = ''; openOpts(false); $('#assign').innerHTML = assignBox(); $('#nrp')?.focus();
+}
+// Lapis kedua login: setelah memilih nama, petugas mengetik NRP-nya dan sistem mencocokkannya dengan data petugas.
+// Huruf besar/kecil, spasi, dan tanda hubung diabaikan (ptg001 = PTG-001). 5 kali salah → dikunci 60 detik di HP ini.
+let nrpErr = '';
+const normNrp = v => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+const nrpLockLeft = () => Math.max(0, Math.ceil((LS.get('nrpLock', 0) - Date.now()) / 1000));
+function cekNrp(p) {
+  const left = nrpLockLeft();
+  if (left) { nrpErr = `Terlalu banyak percobaan. Coba lagi dalam ${left} detik.`; return false; }
+  const v = $('#nrp')?.value || '';
+  if (!normNrp(v)) { nrpErr = 'NRP belum diisi.'; return false; }
+  if (p.nip && normNrp(v) === normNrp(p.nip)) { LS.del('nrpSalah'); nrpErr = ''; return true; }
+  const n = LS.get('nrpSalah', 0) + 1;
+  if (n >= 5) { LS.set('nrpLock', Date.now() + 60000); LS.del('nrpSalah'); nrpErr = 'NRP salah 5 kali. Coba lagi dalam 60 detik.'; }
+  else { LS.set('nrpSalah', n); nrpErr = `NRP tidak cocok dengan nama ${p.nama}. Sisa ${5 - n} percobaan.`; }
+  return false;
 }
 const assignBox = () => {
   const p = PETUGAS.find(x => x.id === pickId), kid = p && kapalOf(p.id), k = kid && KAPAL.find(x => x.id === kid);
-  return `${k ? `<div class="assign"><span class="ri">${ic('anchor')}</span><div><small>Kapal tempat tugas</small><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></div></div>` : p ? `<div class="callout warn">${esc(p.nama)} sedang off duty bulan ini, jadi belum bisa masuk. Hubungi supervisor untuk penugasan kapal.</div>` : ''}
+  return `${k ? `<div class="assign"><span class="ri">${ic('anchor')}</span><div><small>Kapal tempat tugas</small><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></div></div>
+<label class="lbl" for="nrp">NRP <b class="req">*</b></label>
+<div class="pw-f">${ic('lock')}<input id="nrp" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Masukkan NRP Anda" aria-describedby="nrp-h"${nrpErr ? ' aria-invalid="true"' : ''}></div>
+${nrpErr ? `<p class="pw-err" id="nrp-h" role="alert">${ic('alert', 16)}${esc(nrpErr)}</p>` : '<small class="note-s nrp-h" id="nrp-h">Untuk memastikan yang masuk adalah petugas yang dipilih.</small>'}` : p ? `<div class="callout warn">${esc(p.nama)} sedang off duty bulan ini, jadi belum bisa masuk. Hubungi supervisor untuk penugasan kapal.</div>` : ''}
 <button type="button" class="btn primary big" data-act="masuk"${k ? '' : ' disabled'}><span>Masuk</span>${ic('chev')}</button>`;
 };
 const vPilih = () => ({
@@ -973,7 +1011,7 @@ function fleet() {
     const real = R.filter(r => r.kapalId === k.id), demo = !real.length;
     const slot = key => {
       const si = slotInfo(key, day), rep = real.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
-      if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt };
+      if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep };
       if (now < si.start) return { st: 'wait' };
       if (!demo) return { st: now < si.end ? 'open' : 'miss' };
       const x = hash01(day + k.id + key), span = Math.min(now, si.end) - si.start;
@@ -1023,7 +1061,8 @@ function vDashboard() {
     right: supRight('dashboard'),
     body: `<section class="dhero"><h1>${head}</h1>
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div><b>${runN}</b><span>aktivitas berjalan</span></div></div>
-<div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${miniShip()}<b>${esc(x.k.nama)}</b><small>${si.label}: ${stLabel(x[s.key])}</small>${x.sec ? `<i class="slv l${x.sec.l}">SL ${esc(x.sec.l)}</i>` : ''}</div>`).join('')}</div></section>
+<div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${cpShip(cpStates(x, s.key))}<div class="fs-h"><b title="${esc(x.k.nama)}">${esc(x.k.nama)}</b>${x.sec ? `<i class="slv l${x.sec.l}">SL ${esc(x.sec.l)}</i>` : ''}</div><small>${si.label}: ${stLabel(x[s.key])}</small></div>`).join('')}</div>
+<p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span></p></section>
 <div class="dgrid"><section><h2 class="sec">Kepatuhan hari ini</h2><div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>Security level</th><th>${SLOTS.pagi.label}</th><th>${SLOTS.malam.label}</th><th>Aktivitas berjalan</th><th>Temuan</th></tr></thead><tbody>${rows.map(x => {
       const nf = fs.filter(f => f.kid === x.k.id).length;
       return `<tr><td><b>${esc(x.k.nama)}</b><small>${esc(x.k.jenis)}</small></td><td data-l="Security level">${x.sec ? `${secPill(x.sec.l)}${x.sec.at ? `<small>per ${hm(x.sec.at)} ∙ ${tgl(x.sec.at)}</small>` : ''}` : none}</td><td data-l="${SLOTS.pagi.label}">${pillSt(x.pagi)}</td><td data-l="${SLOTS.malam.label}">${pillSt(x.malam)}</td><td data-l="Aktivitas">${x.run.length ? x.run.map(r => `${esc(r.nama)} <small>sejak ${hm(r.at)}</small>`).join('') : none}</td><td data-l="Temuan">${nf ? `<span class="pill bad">${nf} terbuka</span>` : none}</td></tr>`;
@@ -1076,7 +1115,7 @@ function vPenugasan() {
 <form class="pk pg-form" data-form="petugas" novalidate><h2>Input data petugas</h2><p class="muted">Petugas baru masuk ke daftar off duty, lalu bisa ditugaskan ke kapal.</p>
 ${pgErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(pgErr)}</p>` : ''}
 <label class="lbl" for="pgNama">Nama lengkap <b class="req">*</b></label><input id="pgNama" autocomplete="off" placeholder="Contoh: Fajar Nugroho">
-<label class="lbl" for="pgNip">ID petugas</label><input id="pgNip" autocomplete="off" placeholder="${esc(nipBaru())} (otomatis bila kosong)">
+<label class="lbl" for="pgNip">NRP <b class="req">*</b></label><input id="pgNip" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Contoh: ${esc(nipBaru())}"><small class="note-s">Dipakai petugas untuk masuk aplikasi.</small>
 <button type="submit" class="btn primary">${ic('plus', 18)} Tambah petugas</button></form></aside></div>
 <p class="note">Prototipe: penugasan tersimpan di perangkat ini. Untuk dipakai ${KAPAL.length} kapal, simpan penugasan di server supaya HP petugas ikut berubah.</p>`,
   };
@@ -1269,10 +1308,11 @@ document.addEventListener('submit', async e => {
   if (e.target.dataset.form === 'cp') { e.preventDefault(); return simpanCpForm(e.target); }
   if (e.target.dataset.form === 'petugas') {
     e.preventDefault();
-    const nama = $('#pgNama').value.trim().replace(/\s+/g, ' '), nip = $('#pgNip').value.trim().toUpperCase() || nipBaru();
+    const nama = $('#pgNama').value.trim().replace(/\s+/g, ' '), nip = $('#pgNip').value.trim().toUpperCase();
     if (nama.length < 3) { pgErr = 'Nama petugas minimal 3 huruf.'; render(); return $('#pgNama')?.focus(); }
     if (PETUGAS.some(p => p.nama.toLowerCase() === nama.toLowerCase())) { pgErr = `Petugas bernama ${nama} sudah ada.`; render(); return $('#pgNama')?.focus(); }
-    if (PETUGAS.some(p => (p.nip || '').toUpperCase() === nip)) { pgErr = `ID ${nip} sudah dipakai petugas lain.`; render(); return $('#pgNip')?.focus(); }
+    if (!normNrp(nip)) { pgErr = 'NRP petugas belum diisi.'; render(); return $('#pgNip')?.focus(); }
+    if (PETUGAS.some(p => normNrp(p.nip) === normNrp(nip))) { pgErr = `NRP ${nip} sudah dipakai petugas lain.`; render(); return $('#pgNip')?.focus(); }
     const p = { id: 'n' + Date.now().toString(36), nip, nama };
     PETUGAS.push(p); LS.set('petugasBaru', [...LS.get('petugasBaru', []), p]);
     pgErr = ''; render(); toast(`${nama} ditambahkan ke daftar off duty`); return;
@@ -1336,7 +1376,12 @@ const ACT = {
   theme: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; LS.set('theme', t); document.documentElement.dataset.theme = t; $('meta[name=theme-color]').content = t === 'dark' ? '#0a1630' : '#0b1f4b'; render(); },
   menu: openMenu,
   closeMenu: () => $('#menu').close(),
-  masuk: () => { me = asMe(PETUGAS.find(p => p.id === pickId)); if (!me?.kapal) { me = null; return toast('Petugas ini off duty bulan ini.'); } LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`); },
+  masuk: () => {
+    const p = asMe(PETUGAS.find(x => x.id === pickId)); if (!p) return;
+    if (!p.kapal) return toast('Petugas ini off duty bulan ini.');
+    if (!cekNrp(p)) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
+    me = p; LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${me.nama.split(' ')[0]}. Kapal: ${kapal().nama}`);
+  },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
   ganti: () => { $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = me?.nama || ''; me = null; F = null; go('#/pilih'); },
   supMenu,
@@ -1426,7 +1471,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
   if (el.id === 'kpq') { kpQ = el.value; return render(); }
-  if (el.id === 'q') { Q = el.value; if (pickId && PETUGAS.find(p => p.id === pickId)?.nama !== Q) { pickId = null; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
+  if (el.id === 'q') { Q = el.value; if (pickId && PETUGAS.find(p => p.id === pickId)?.nama !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
 });
 // Dropdown nama: buka saat fokus, tutup saat klik di luar, navigasi dengan panah/Enter/Esc.
@@ -1447,6 +1492,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('g[role=button][data-act]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
 });
 document.addEventListener('keydown', e => {
+  if (e.target.id === 'nrp' && e.key === 'Enter') { e.preventDefault(); return ACT.masuk(); }
   if (e.target.id !== 'q') return;
   const list = optList();
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1455,7 +1501,7 @@ document.addEventListener('keydown', e => {
     optIdx = Math.max(0, Math.min(list.length - 1, optIdx + (e.key === 'ArrowDown' ? 1 : -1))); renderOpts();
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    if (list[optIdx]) choose(list[optIdx].id); else if (list.length === 1) choose(list[0].id); else if (pickId) ACT.masuk();
+    if (list[optIdx]) choose(list[optIdx].id); else if (list.length === 1) choose(list[0].id); else if (pickId) $('#nrp')?.focus();
   } else if (e.key === 'Escape') openOpts(false);
 });
 // Field yang memengaruhi tampilan lain dirender ulang setelah selesai diisi; jeda singkat agar fokus sudah pindah dulu.
@@ -1499,7 +1545,7 @@ window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').cl
 window.addEventListener('online', () => { updSync(); sync(); });
 window.addEventListener('offline', updSync);
 // Segarkan jam/status tiap menit; halaman password tidak ikut (agar ketikan tidak terhapus).
-setInterval(() => { const r = route().r; if (['home', 'aktivitas', ''].includes(r) || (r === 'dashboard' && supOk())) render(); }, 60000);
+setInterval(() => { const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (r === 'dashboard' && supOk())) render(); }, 60000);
 setInterval(locate, 180000);
 
 /* ---------- Mulai ---------- */

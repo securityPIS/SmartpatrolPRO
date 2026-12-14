@@ -443,7 +443,19 @@ dialog{color:var(--ink)}
 .fs.open small::before{background:#fff}
 .fs.miss{border-color:#ff6a45;background:rgba(255,106,69,.1)}
 .fs{position:relative}
-.slv{position:absolute;top:8px;right:8px;padding:3px 6px;border-radius:5px;font:800 12px/1 var(--head);font-style:normal;letter-spacing:.02em;background:#1f9d6b;color:#fff}
+/* Checkpoint di kapal kecil dashboard */
+.fs .cp{stroke:#fff;stroke-width:1.8}
+.fs .cp.aman,.cpleg .aman{fill:#3ddc97;background:#3ddc97}
+.fs .cp.temuan,.cpleg .temuan{fill:#ff6a45;background:#ff6a45}
+.fs .cp.belum{fill:rgba(255,255,255,.22);stroke:rgba(255,255,255,.7)}
+.cpleg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0 0;font-size:13px;color:var(--onband2)}
+.cpleg span{display:inline-flex;align-items:center;gap:6px}
+.cpleg i{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.cpleg .belum{background:rgba(255,255,255,.22)}
+.fs-h{display:flex;align-items:center;gap:6px;min-width:0}
+.fs-h b{flex:1;min-width:0}
+@media(max-width:560px){.fs-h b{font-size:15px}.fs-h .slv{padding:3px 4px;font-size:11px}}
+.slv{flex:none;padding:3px 6px;border-radius:5px;font:800 12px/1 var(--head);font-style:normal;letter-spacing:.02em;background:#1f9d6b;color:#fff}
 .slv.l2{background:#d98a00}
 .slv.l3{background:#ff6a45}
 td[data-l="Security level"] small{display:block;margin-top:4px;color:var(--muted);font-size:12.5px}
