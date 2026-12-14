@@ -160,8 +160,10 @@ const simpanKapal = () => LS.set('kapal', KAPAL);
 const JENIS_KAPAL = ['Oil Tanker', 'Product Tanker', 'Chemical Tanker', 'LPG Carrier', 'Tugboat', 'Barge'];
 
 /* ---------- Penugasan petugas per bulan ---------- */
-// Petugas tambahan dari supervisor digabung ke daftar dasar.
-PETUGAS.push(...LS.get('petugasBaru', []));
+// Data petugas yang dikelola supervisor (halaman Data petugas) disimpan di HP ini dan menggantikan daftar contoh di data.js.
+// Versi lama hanya menyimpan petugas tambahan (petugasBaru); itu digabung ke daftar dasar.
+{ const s = LS.get('dataPetugas', null); if (Array.isArray(s) && s.length) PETUGAS.splice(0, PETUGAS.length, ...s); else PETUGAS.push(...LS.get('petugasBaru', [])); }
+const simpanPetugas = () => { LS.set('dataPetugas', PETUGAS); LS.del('petugasBaru'); };
 const bulanKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const geserBulan = (m, n) => { const [y, mo] = m.split('-').map(Number); return bulanKey(new Date(y, mo - 1 + n, 1)); };
 const bulanStatus = m => (m < bulanKey() ? 'lalu' : m === bulanKey() ? 'jalan' : 'rencana');
@@ -1109,7 +1111,7 @@ function vDashboard() {
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
 // Di layar sempit menu ini dilipat jadi tombol hamburger yang membuka lembar menu (supMenu).
-const SUPNAV = [['dashboard', 'Dashboard', 'grid'], ['penugasan', 'Penugasan petugas', 'users'], ['kapal', 'Data kapal', 'anchor'], ['checkpoint', 'Checkpoint', 'pin']];
+const SUPNAV = [['dashboard', 'Dashboard', 'grid'], ['penugasan', 'Penugasan petugas', 'users'], ['petugas', 'Data petugas', 'user'], ['kapal', 'Data kapal', 'anchor'], ['checkpoint', 'Checkpoint', 'pin']];
 const supRight = cur => `<nav class="supnav">${SUPNAV.map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><a class="btn sm ghost supapp" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib supout" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button><button type="button" class="ib suphb" data-act="supMenu" aria-label="Buka menu supervisor" aria-haspopup="dialog">${ic('menu', 24)}</button>`;
 function supMenu() {
   const m = $('#menu'), cur = route().r;
@@ -1243,6 +1245,204 @@ function hapusKapal(id) {
   KAPAL.splice(KAPAL.indexOf(k), 1); simpanKapal(); render(); toast(`${k.nama} dihapus`);
 }
 
+/* ---------- Tampilan: data petugas (supervisor) ---------- */
+// Kolom mengikuti daftar personel pengawalan: nama, pangkat, NRP, no HP, tempat/tgl lahir, no KTP, ukuran wearpack dan sepatu,
+// satuan, dan kapal (penugasan bulan berjalan). NRP disimpan di field nip dan dipakai petugas untuk masuk.
+let ptQ = '', ptErr = '';
+const WEARPACK = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+// No HP: 4 angka awal, lalu 3 atau 4 angka, lalu sisanya (0817 795 203, 0813 677 1425, 0813 1063 6903). Huruf o dibaca 0, +62 jadi 0.
+const fmtHp = v => {
+  const d = String(v || '').replace(/[oO]/g, '0').replace(/\D/g, '').replace(/^62/, '0').replace(/^8/, '08'), r = d.slice(4), k = r.length <= 7 ? 3 : 4;
+  return [d.slice(0, 4), r.slice(0, k), r.slice(k)].filter(Boolean).join(' ');
+};
+const maskKtp = v => (v && v.length > 4 ? `${'•'.repeat(4)} ${v.slice(-4)}` : v || '');
+function vPetugas() {
+  const map = tugasBulan(bulanKey()), q = ptQ.trim().toLowerCase();
+  const kid = p => KAPAL.find(k => (map[k.id] || []).includes(p.id))?.id;
+  const list = PETUGAS.map((p, i) => ({ p, no: i + 1 })).filter(({ p }) => !q || [p.nama, p.nip, p.pangkat, p.satuan, shipName(kid(p))].some(v => (v || '').toLowerCase().includes(q)));
+  const on = PETUGAS.filter(kid).length, none = '<span class="muted">–</span>', v = x => (x ? esc(x) : none);
+  const row = ({ p, no }) => {
+    const k = kid(p);
+    return `<tr><td data-l="No" class="pt-no">${no}</td><td><b>${esc(p.nama)}</b></td><td data-l="Pangkat">${v(p.pangkat)}</td><td data-l="NRP" class="pt-num">${v(p.nip)}</td><td data-l="No HP" class="pt-num">${p.hp ? `<a href="tel:${esc(p.hp.replace(/\s/g, ''))}">${esc(p.hp)}</a>` : none}</td><td data-l="Tempat/tgl lahir">${v(p.ttl)}</td><td data-l="No KTP" class="pt-num" title="${p.ktpCek ? 'Dari Excel berupa angka: digit terakhir mungkin salah. Periksa lewat Ubah.' : 'Nomor lengkap ada di formulir Ubah'}">${p.ktp ? `${esc(maskKtp(p.ktp))}${p.ktpCek ? ' <span class="tbad">⚠</span>' : ''}` : none}</td><td data-l="Wearpack">${v(p.wearpack)}</td><td data-l="Sepatu">${v(p.sepatu)}</td><td data-l="Satuan">${v(p.satuan)}</td><td data-l="Kapal">${k ? esc(shipName(k)) : '<span class="pill">Off duty</span>'}</td>
+<td class="kp-act"><button type="button" class="btn sm ghost" data-act="ptEdit" data-id="${p.id}" aria-label="Ubah ${esc(p.nama)}" title="Ubah">${ic('edit', 18)}<span class="pt-bl">Ubah</span></button></td></tr>`;
+  };
+  return {
+    wide: true, cls: 'dash pg', title: 'Data petugas', sub: 'Supervisor', right: supRight('petugas'),
+    body: `<section class="pg-h"><div><p class="eyebrow">${ic('user', 16)} Personel</p><h1>Data petugas</h1><p>Daftar personel pengawalan kapal. NRP di sini dipakai petugas untuk masuk aplikasi; kapal mengikuti penugasan bulan ini.</p></div>
+<div class="pt-acts"><button type="button" class="btn ghost onband" data-act="ptImp">${ic('up', 20)} Impor Excel</button><button type="button" class="btn primary kp-add" data-act="ptAdd">${ic('plus', 20)} Tambah petugas</button></div></section>
+<div class="pg-bar"><p><span><b>${PETUGAS.length}</b> petugas</span><span><b>${on}</b> bertugas bulan ini</span><span><b>${PETUGAS.length - on}</b> off duty</span></p>
+<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="ptq" type="search" placeholder="Cari nama, NRP, atau kapal" value="${esc(ptQ)}" aria-label="Cari petugas" autocomplete="off"></label></div></div>
+<div class="kp-list">${list.length ? `<div class="tw"><table class="stack pt-t"><thead><tr><th>No</th><th>Nama</th><th>Pangkat</th><th>NRP</th><th>No HP</th><th>Tempat/tgl lahir</th><th>No KTP</th><th>Wearpack</th><th>Sepatu</th><th>Satuan</th><th>Kapal</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${PETUGAS.length ? 'Tidak ada petugas yang cocok dengan pencarian.' : 'Belum ada petugas. Tambahkan satu per satu atau impor dari Excel.'}</p>`}</div>
+<p class="note">Impor Excel membaca kolom NO, NAMA, PANGKAT, NRP, NO HP, TEMPAT/TGL LAHIR, NO KTP, UKURAN WEARPACK, UKURAN SEPATU, SATUAN, dan KAPAL; kolom lain (mis. RUTE) dilewati. Prototipe: data petugas, termasuk No KTP dan HP, tersimpan di perangkat ini saja.</p>`,
+  };
+}
+// Lembar tambah / ubah petugas. v = isian terakhir saat ada kesalahan.
+function petugasSheet(id, err = '', v = null) {
+  const p = PETUGAS.find(x => x.id === id), d = v || (p ? { ...p, kapal: kapalOf(p.id) || '' } : {}), m = $('#menu');
+  const f = (key, label, o = {}) => `<div class="fld"><label class="lbl" for="pt-${key}">${label}${o.req ? ' <b class="req">*</b>' : ''}</label><input id="pt-${key}" name="${key}" value="${esc(d[key] || '')}" autocomplete="off"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.im ? ` inputmode="${o.im}"` : ''}${o.max ? ` maxlength="${o.max}"` : ''}></div>`;
+  const satuan = [...new Set(PETUGAS.map(x => x.satuan).filter(Boolean))].sort(), pangkat = [...new Set(PETUGAS.map(x => x.pangkat).filter(Boolean))].sort();
+  m.innerHTML = `<div class="grab"></div><form class="kform" data-form="pt" data-id="${p ? p.id : ''}" novalidate>
+<div class="sheet-h"><b>${p ? 'Ubah data petugas' : 'Tambah petugas'}</b><small>${p ? esc(p.nama) : 'Petugas baru bisa langsung ditugaskan ke kapal.'}</small></div>
+${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
+${f('nama', 'Nama lengkap', { req: 1, ph: 'Contoh: Hasan Zaini' })}
+<div class="grid2">${f('pangkat', 'Pangkat', { ph: 'Contoh: Kopka Mar', list: 'dl-pangkat' })}${f('nip', 'NRP', { req: 1, ph: 'Nomor registrasi', im: 'numeric' })}</div>${dl('dl-pangkat', pangkat)}
+<div class="grid2">${f('hp', 'No HP', { ph: '0813 1234 5678', im: 'tel' })}${f('ktp', 'No KTP', { ph: '16 angka', im: 'numeric', max: 16 })}</div>
+${f('ttl', 'Tempat/tgl lahir', { ph: 'Contoh: Surabaya, 19 Mei 1974' })}
+<div class="grid2">${f('wearpack', 'Ukuran wearpack', { ph: 'S, M, L, XL…', list: 'dl-wp' })}${f('sepatu', 'Ukuran sepatu', { ph: 'Contoh: 42', im: 'numeric', max: 2 })}</div>${dl('dl-wp', WEARPACK)}
+${f('satuan', 'Satuan', { ph: 'Contoh: Brigif 1 Mar', list: 'dl-satuan' })}${dl('dl-satuan', satuan)}
+<div class="fld"><label class="lbl" for="pt-kapal">Kapal bulan ini</label><select id="pt-kapal" name="kapal"><option value="">Off duty</option>${KAPAL.map(k => `<option value="${k.id}"${k.id === d.kapal ? ' selected' : ''}>${esc(k.nama)}</option>`).join('')}</select><small>Bulan lain diatur di halaman Penugasan petugas.</small></div>
+<div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="submit" class="btn primary grow">${ic('check', 18)} ${p ? 'Simpan perubahan' : 'Tambah petugas'}</button></div>
+${p ? `<button type="button" class="btn ghost danger pt-del" data-act="ptDel" data-id="${p.id}">${ic('trash', 18)} Hapus petugas ini</button>` : ''}</form>`;
+  if (!m.open) m.showModal();
+}
+function simpanPtForm(form) {
+  const id = form.dataset.id, get = n => rapi(form.elements[n].value);
+  const v = { nama: get('nama'), pangkat: get('pangkat'), nip: get('nip').toUpperCase(), hp: fmtHp(get('hp')), ktp: get('ktp').replace(/\D/g, ''), ttl: get('ttl'), wearpack: get('wearpack').toUpperCase(), sepatu: get('sepatu'), satuan: get('satuan'), kapal: form.elements.kapal.value };
+  const lain = PETUGAS.filter(x => x.id !== id);
+  const err = v.nama.length < 3 ? ['nama', 'Nama petugas minimal 3 huruf.']
+    : !normNrp(v.nip) ? ['nip', 'NRP belum diisi. NRP dipakai petugas untuk masuk aplikasi.']
+    : lain.some(x => normNrp(x.nip) === normNrp(v.nip)) ? ['nip', `NRP ${v.nip} sudah dipakai ${lain.find(x => normNrp(x.nip) === normNrp(v.nip)).nama}.`]
+    : v.hp && !/^0\d{8,13}$/.test(v.hp.replace(/\s/g, '')) ? ['hp', 'No HP tidak valid. Contoh: 0813 1234 5678.']
+    : v.ktp && v.ktp.length !== 16 ? ['ktp', `No KTP harus 16 angka (sekarang ${v.ktp.length}).`]
+    : v.sepatu && !/^\d{2}$/.test(v.sepatu) ? ['sepatu', 'Ukuran sepatu berupa angka, contoh 42.']
+    : null;
+  if (err) { petugasSheet(id, err[1], v); return $(`#pt-${err[0]}`)?.focus(); }
+  const { kapal: kid, ...data } = v, p = PETUGAS.find(x => x.id === id);
+  if (p) { Object.assign(p, data); delete p.ktpCek; } else PETUGAS.push({ id: 'n' + Date.now().toString(36), ...data });
+  const x = p || PETUGAS[PETUGAS.length - 1];
+  if ((kapalOf(x.id) || '') !== kid) aturTugas(bulanKey(), x.id, kid || null);
+  if (me?.id === x.id) me = asMe(x);
+  simpanPetugas(); $('#menu').close(); render(); toast(p ? `Data ${v.nama} disimpan` : `${v.nama} ditambahkan`);
+}
+function hapusPetugas(id) {
+  const p = PETUGAS.find(x => x.id === id); if (!p) return;
+  const k = kapalOf(id);
+  if (!confirm(`Hapus ${p.nama} (NRP ${p.nip || '–'}) dari data petugas?${k ? `\n\nPetugas ini sedang ditugaskan di ${shipName(k)}.` : ''}\n\nLaporan lama yang dibuatnya tetap tersimpan.`)) return;
+  const cur = bulanKey(), all = LS.get('tugas', {}); all[cur] = structuredClone(tugasBulan(cur));
+  Object.keys(all).forEach(m => { if (m >= cur) Object.keys(all[m]).forEach(kid => { all[m][kid] = all[m][kid].filter(x => x !== id); }); });
+  LS.set('tugas', all);
+  PETUGAS.splice(PETUGAS.indexOf(p), 1); simpanPetugas(); if ($('#menu').open) $('#menu').close();
+  if (me?.id === id) { me = null; LS.del('petugas'); }
+  render(); toast(`${p.nama} dihapus`);
+}
+
+/* ---------- Impor Excel (.xlsx) tanpa library ---------- */
+// .xlsx = arsip zip berisi XML. Dibaca dengan DecompressionStream bawaan browser; sel gabungan (merge) diisi nilai sel kirinya.
+async function bacaXlsx(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), td = new TextDecoder();
+  let e = buf.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('Bukan berkas .xlsx');
+  const files = {}; let o = dv.getUint32(e + 16, true);
+  for (let i = 0, n = dv.getUint16(e + 10, true); i < n; i++) {
+    const nl = dv.getUint16(o + 28, true), el = dv.getUint16(o + 30, true), cl = dv.getUint16(o + 32, true);
+    files[td.decode(buf.subarray(o + 46, o + 46 + nl))] = { method: dv.getUint16(o + 10, true), size: dv.getUint32(o + 20, true), off: dv.getUint32(o + 42, true) };
+    o += 46 + nl + el + cl;
+  }
+  const xml = async name => {
+    const f = files[name]; if (!f) return null;
+    const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true), data = buf.subarray(start, start + f.size);
+    const txt = f.method === 0 ? td.decode(data) : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    return new DOMParser().parseFromString(txt, 'application/xml');
+  };
+  const teks = el => [...el.getElementsByTagName('t')].filter(t => t.parentNode.nodeName !== 'rPh').map(t => t.textContent).join('');
+  const ss = [...((await xml('xl/sharedStrings.xml'))?.getElementsByTagName('si') || [])].map(teks);
+  const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels');
+  const target = rid => { const t = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid)?.getAttribute('Target') || ''; return t.startsWith('/') ? t.slice(1) : 'xl/' + t; };
+  const kol = ref => [...ref.replace(/\d+/g, '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+  const sheets = [];
+  for (const sh of wb.getElementsByTagName('sheet')) {
+    const doc = await xml(target(sh.getAttribute('r:id'))); if (!doc) continue;
+    const rows = [];
+    for (const c of doc.getElementsByTagName('c')) {
+      const ref = c.getAttribute('r'), r = +ref.replace(/\D/g, '') - 1, t = c.getAttribute('t'), vEl = c.getElementsByTagName('v')[0];
+      let v = t === 'inlineStr' ? teks(c) : vEl ? vEl.textContent : '', num = false;
+      if (t === 's') v = ss[+v] ?? '';
+      else if (!t || t === 'n') { num = v !== ''; if (/e/i.test(v)) v = BigInt(Math.round(Number(v))).toString(); }
+      (rows[r] ||= [])[kol(ref)] = { v: String(v).trim(), num };
+    }
+    for (const mc of doc.getElementsByTagName('mergeCell')) {
+      const [a, b = a] = mc.getAttribute('ref').split(':'), r1 = +a.replace(/\D/g, '') - 1, r2 = +b.replace(/\D/g, '') - 1, c1 = kol(a), c2 = kol(b), src = rows[r1]?.[c1];
+      if (src) for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) (rows[r] ||= [])[c] = src;
+    }
+    sheets.push({ nama: sh.getAttribute('name'), rows: [...rows].map(r => [...(r || [])].map(x => x || { v: '', num: false })) });
+  }
+  return sheets;
+}
+// Cari lembar yang punya baris judul NAMA + NRP, lalu ambil baris-baris personelnya.
+const KOLOM = [['nama', h => h === 'NAMA'], ['pangkat', h => h.includes('PANGKAT')], ['nip', h => h.includes('NRP')], ['hp', h => h.includes('HP')], ['ttl', h => h.includes('LAHIR')], ['ktp', h => h.includes('KTP')], ['wearpack', h => h.includes('WEARPACK')], ['sepatu', h => h.includes('SEPATU')], ['satuan', h => h.includes('SATUAN')], ['kapal', h => h.includes('KAPAL')]];
+function bacaPersonel(sheets) {
+  for (const sh of sheets) {
+    const hi = sh.rows.findIndex(r => r.some(c => c.v.toUpperCase() === 'NAMA') && r.some(c => c.v.toUpperCase().includes('NRP'))); if (hi < 0) continue;
+    const head = sh.rows[hi].map(c => c.v.toUpperCase().replace(/\s+/g, ' ')), col = {};
+    KOLOM.forEach(([k, fn]) => { const i = head.findIndex(fn); if (i > -1) col[k] = i; });
+    const out = [], lewat = []; let ktpAngka = 0;
+    sh.rows.slice(hi + 1).forEach((r, i) => {
+      const g = k => (col[k] === undefined ? '' : rapi(r[col[k]]?.v || ''));
+      const x = { nama: g('nama'), pangkat: g('pangkat'), nip: g('nip').toUpperCase(), hp: fmtHp(g('hp')), ttl: g('ttl'), ktp: g('ktp').replace(/\D/g, ''), wearpack: g('wearpack').toUpperCase(), sepatu: g('sepatu'), satuan: g('satuan'), kapalNama: g('kapal') };
+      if (!/[a-z]/i.test(x.nama)) return; // baris kosong / nomor kolom
+      if (!normNrp(x.nip)) return lewat.push(`Baris ${hi + i + 2}: ${x.nama} (NRP kosong)`);
+      if (out.some(y => normNrp(y.nip) === normNrp(x.nip))) return lewat.push(`Baris ${hi + i + 2}: ${x.nama} (NRP ${x.nip} dobel)`);
+      if (x.ktp && r[col.ktp]?.num) { ktpAngka++; x.ktpCek = 1; }
+      out.push(x);
+    });
+    return { sheet: sh.nama, list: out, lewat, ktpAngka };
+  }
+  return null;
+}
+let impor = null; // hasil baca berkas, menunggu konfirmasi supervisor
+function imporSheet() {
+  const x = impor, m = $('#menu'), cari = nm => KAPAL.find(k => k.nama.toLowerCase() === nm.toLowerCase());
+  const lama = x.list.filter(y => PETUGAS.some(p => normNrp(p.nip) === normNrp(y.nip))).length;
+  const kapalFile = [...new Set(x.list.map(y => y.kapalNama).filter(Boolean))], baru = kapalFile.filter(nm => !cari(nm));
+  const luar = KAPAL.filter(k => !kapalFile.some(nm => nm.toLowerCase() === k.nama.toLowerCase()));
+  const opt = (v, t, d) => `<button type="button" class="opt" data-act="impMode" data-m="${v}" aria-pressed="${x.mode === v}"><i></i><span><b>${t}</b><small>${d}</small></span></button>`;
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Impor data petugas</b><small>${esc(x.file)} ∙ lembar ${esc(x.sheet)}</small></div>
+<ul class="imp"><li><b>${x.list.length}</b> petugas terbaca${lama ? ` (${lama} NRP sudah ada)` : ''}</li><li><b>${kapalFile.length}</b> kapal${baru.length ? `, <b>${baru.length}</b> belum ada di Data kapal dan akan ditambahkan` : ''}</li></ul>
+${x.lewat.length ? `<div class="callout warn"><b>${x.lewat.length} baris dilewati</b><ul>${x.lewat.slice(0, 6).map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
+${x.ktpAngka ? `<div class="callout warn">${x.ktpAngka} No KTP di Excel tersimpan sebagai angka, bukan teks. Excel hanya menyimpan 15 digit angka, jadi digit terakhirnya bisa berubah jadi 0. Periksa lagi No KTP petugas yang bertanda ⚠ setelah impor.</div>` : ''}
+<div class="opts2">${opt('ganti', 'Ganti semua data petugas', `Daftar petugas jadi persis isi file (${PETUGAS.length} petugas sekarang diganti). Penugasan bulan ini mengikuti kolom KAPAL.`)}${opt('gabung', 'Tambahkan dan perbarui', 'Petugas dengan NRP sama diperbarui, yang baru ditambahkan, yang lain tetap.')}</div>
+${luar.length ? `<button type="button" class="check" data-act="impKapal" aria-pressed="${!!x.hapusKapal}"><i>${ic('check', 14)}</i><span>Hapus ${luar.length} kapal yang tidak ada di file<small class="muted"> (${esc(luar.slice(0, 3).map(k => k.nama).join(', '))}${luar.length > 3 ? ', …' : ''})</small></span></button>` : ''}
+<div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="button" class="btn primary grow" data-act="impGo"${x.list.length ? '' : ' disabled'}>${ic('check', 18)} Impor ${x.list.length} petugas</button></div>`;
+  if (!m.open) m.showModal();
+}
+async function imporFile(file) {
+  if (!file) return;
+  if (!('DecompressionStream' in window)) return toast('Browser ini belum bisa membaca Excel. Perbarui browser.');
+  try {
+    const hasil = bacaPersonel(await bacaXlsx(file));
+    if (!hasil) return toast('Kolom NAMA dan NRP tidak ditemukan di berkas ini.');
+    impor = { ...hasil, file: file.name, mode: 'ganti', hapusKapal: false }; imporSheet();
+  } catch { toast('Berkas tidak bisa dibaca. Pastikan formatnya .xlsx.'); }
+}
+function jalankanImpor() {
+  const x = impor, cur = bulanKey(), all = LS.get('tugas', {});
+  const kapalFile = [...new Set(x.list.map(y => y.kapalNama).filter(Boolean))];
+  const cari = nm => KAPAL.find(k => k.nama.toLowerCase() === nm.toLowerCase());
+  kapalFile.forEach(nm => { if (!cari(nm)) KAPAL.push({ id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nama: nm, jenis: 'Tanker', rute: [] }); });
+  if (x.hapusKapal) KAPAL.filter(k => !kapalFile.some(nm => nm.toLowerCase() === k.nama.toLowerCase())).forEach(k => {
+    KAPAL.splice(KAPAL.indexOf(k), 1); Object.keys(all).forEach(m => { if (m >= cur) delete all[m][k.id]; });
+  });
+  const rows = x.list.map(y => {
+    const { kapalNama, ktpCek, ...d } = y, ada = PETUGAS.find(p => normNrp(p.nip) === normNrp(y.nip));
+    const p = { ...(x.mode === 'gabung' && ada ? ada : {}), ...d, id: ada?.id || 'r' + normNrp(y.nip), kapal: kapalNama ? cari(kapalNama)?.id : undefined };
+    if (ktpCek) p.ktpCek = 1; else delete p.ktpCek;
+    return p;
+  });
+  if (x.mode === 'ganti') {
+    PETUGAS.splice(0, PETUGAS.length, ...rows);
+    // Penugasan bulan ini persis kolom KAPAL; susunan bulan depan yang sudah dibuat dibuang karena berisi petugas lama.
+    all[cur] = Object.fromEntries(KAPAL.map(k => [k.id, rows.filter(p => p.kapal === k.id).map(p => p.id)]));
+    Object.keys(all).forEach(m => { if (m > cur) delete all[m]; });
+  } else {
+    rows.forEach(p => { const i = PETUGAS.findIndex(q => q.id === p.id); if (i > -1) PETUGAS[i] = p; else PETUGAS.push(p); });
+    all[cur] = structuredClone(tugasBulan(cur));
+    rows.filter(p => p.kapal).forEach(p => { Object.keys(all[cur]).forEach(k => { all[cur][k] = all[cur][k].filter(id => id !== p.id); }); (all[cur][p.kapal] ||= []).push(p.id); });
+  }
+  LS.set('tugas', all); simpanKapal(); simpanPetugas();
+  if (me && !PETUGAS.some(p => p.id === me.id)) { me = null; LS.del('petugas'); }
+  const n = rows.length; impor = null; $('#menu').close(); ptQ = ''; render(); toast(`${n} petugas diimpor`);
+}
+
 /* ---------- Tampilan: checkpoint patroli (supervisor) ---------- */
 const KOND = { '': 'Selalu', s: 'Hanya saat sandar', m: 'Hanya shift malam' };
 function vCheckpoint() {
@@ -1340,6 +1540,7 @@ ${supErr ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(supErr)}</p>`
 });
 document.addEventListener('submit', async e => {
   if (e.target.dataset.form === 'kapal') { e.preventDefault(); return simpanKapalForm(e.target); }
+  if (e.target.dataset.form === 'pt') { e.preventDefault(); return simpanPtForm(e.target); }
   if (e.target.dataset.form === 'cp') { e.preventDefault(); return simpanCpForm(e.target); }
   if (e.target.dataset.form === 'petugas') {
     e.preventDefault();
@@ -1349,7 +1550,7 @@ document.addEventListener('submit', async e => {
     if (!normNrp(nip)) { pgErr = 'NRP petugas belum diisi.'; render(); return $('#pgNip')?.focus(); }
     if (PETUGAS.some(p => normNrp(p.nip) === normNrp(nip))) { pgErr = `NRP ${nip} sudah dipakai petugas lain.`; render(); return $('#pgNip')?.focus(); }
     const p = { id: 'n' + Date.now().toString(36), nip, nama };
-    PETUGAS.push(p); LS.set('petugasBaru', [...LS.get('petugasBaru', []), p]);
+    PETUGAS.push(p); simpanPetugas();
     pgErr = ''; render(); toast(`${nama} ditambahkan ke daftar off duty`); return;
   }
   if (e.target.dataset.form !== 'sup') return;
@@ -1364,7 +1565,7 @@ document.addEventListener('submit', async e => {
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'Aktivitas', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
 const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vMulai, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail };
-const SUP = { dashboard: vDashboard, penugasan: vPenugasan, kapal: vKapal, checkpoint: vCheckpoint };
+const SUP = { dashboard: vDashboard, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
@@ -1452,6 +1653,13 @@ const ACT = {
   },
   pgSet: el => pgSetDone(el.dataset.p, el.dataset.k),
   kapalAdd: () => kapalSheet(''),
+  ptAdd: () => petugasSheet(''),
+  ptEdit: el => petugasSheet(el.dataset.id),
+  ptDel: el => hapusPetugas(el.dataset.id),
+  ptImp: () => { const i = $('#xlsin'); i.value = ''; i.click(); },
+  impMode: el => { impor.mode = el.dataset.m; imporSheet(); },
+  impKapal: () => { impor.hapusKapal = !impor.hapusKapal; imporSheet(); },
+  impGo: jalankanImpor,
   kapalEdit: el => kapalSheet(el.dataset.id),
   kapalDel: el => hapusKapal(el.dataset.id),
   kapalRuteAdd: () => { ubahRute(r => r.push('')); [...document.querySelectorAll('.krute input')].pop()?.focus(); },
@@ -1506,6 +1714,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
   if (el.id === 'kpq') { kpQ = el.value; return render(); }
+  if (el.id === 'ptq') { ptQ = el.value; return render(); }
   if (el.id === 'q') { Q = el.value; if (pickId && PETUGAS.find(p => p.id === pickId)?.nama !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
 });
@@ -1574,6 +1783,7 @@ $('#docin').addEventListener('change', async e => {
   }
   setP(F, pending.p, arr); changed();
 });
+$('#xlsin').addEventListener('change', e => imporFile(e.target.files[0]));
 $('#menu').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#viewer').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').close(); render(); scrollTo(0, 0); });

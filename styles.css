@@ -644,3 +644,26 @@ a.rs:active{transform:scale(.98)}
 .cp-ef select{min-height:40px;padding:6px 40px 6px 10px;font-size:14px;width:auto;margin-right:auto}
 .cp-eb{display:flex}
 .cp-eb .kr-x:disabled{opacity:.3}
+
+/* Data petugas */
+.pt-acts{display:flex;flex-wrap:wrap;gap:8px}
+.pg-h .btn.onband{color:#fff;border-color:rgba(255,255,255,.45)}
+.pt-t td,.pt-t th{white-space:nowrap;padding-inline:10px}
+.pt-del{width:100%;margin-top:4px}
+@media(min-width:641px){.pt-t .pt-bl{display:none}.pt-t .kp-act .btn{padding-inline:10px;margin-left:4px}}
+.pt-t td:nth-child(2),.pt-t td:nth-child(6){white-space:normal;min-width:14ch}
+.pt-num{font-variant-numeric:tabular-nums}
+.pt-no{color:var(--muted)}
+.pt-t a{color:inherit}
+@media(max-width:640px){.pt-acts{width:100%}.pt-acts .btn{flex:1}.pt-t .pt-bl{margin-left:6px}.pt-t td,.pt-t th{white-space:normal}.pt-t td.pt-no{display:none}.pt-t td:nth-child(2){padding-inline-start:0;padding-bottom:6px}.pt-t td:nth-child(2) b{font:800 19px/1.1 var(--head)}}
+/* Lembar impor Excel */
+.imp{margin:0 0 12px;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:15.5px}
+.imp b{font:800 19px/1 var(--head)}
+.sheet .callout ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.opts2{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.opt{display:flex;align-items:flex-start;gap:12px;width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:var(--r);background:var(--surface);text-align:left;color:var(--ink)}
+.opt i{width:22px;height:22px;margin-top:1px;border-radius:50%;border:2px solid var(--muted);flex:none}
+.opt b{display:block;font-size:16px}
+.opt small{display:block;color:var(--muted);font-size:13.5px;line-height:1.35;margin-top:2px}
+.opt[aria-pressed=true]{border-color:var(--ink)}
+.opt[aria-pressed=true] i{border:7px solid var(--ink)}

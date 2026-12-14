@@ -44,6 +44,14 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Sesi supervisor berakhir saat tab browser ditutup, atau lewat tombol keluar di pojok kanan atas.
 - Ini penghalang di sisi HP saja: data tetap tersimpan di perangkat. Untuk pemakaian resmi, kunci datanya di server (mis. Supabase Auth + Row Level Security).
 
+## Data petugas (supervisor)
+
+- Halaman **Data petugas** berisi kolom: No, Nama, Pangkat, NRP, No HP, Tempat/tgl lahir, No KTP, Ukuran wearpack, Ukuran sepatu, Satuan, dan Kapal (penugasan bulan berjalan). Bisa tambah, ubah, hapus, dan cari.
+- **Impor Excel** (.xlsx): membaca lembar pertama yang punya judul kolom NAMA dan NRP. Kolom lain seperti RUTE dilewati, dan sel kapal yang digabung (merge) ikut terbaca. Kapal yang belum ada di Data kapal ditambahkan otomatis. Pilihannya: ganti semua data petugas, atau tambahkan dan perbarui berdasarkan NRP.
+- No KTP yang di Excel tersimpan sebagai angka (bukan teks) ditandai ⚠, karena Excel hanya menyimpan 15 digit dan digit terakhirnya bisa berubah jadi 0. Tanda hilang setelah datanya disimpan lewat Ubah.
+- No KTP di tabel hanya tampil 4 angka terakhir; nomor lengkap ada di formulir Ubah.
+- **Jangan masukkan data personel asli ke repo ini** (repo publik). Data asli cukup diimpor dari Excel di perangkat supervisor; tersimpan di localStorage perangkat itu saja.
+
 ## Shift dan penugasan
 
 - Shift 1: 06.00–18.00. Shift 2: 18.00–06.00 (tanggal shift = tanggal mulai). Shift yang sudah lewat terkunci: isian yang sempat disimpan hanya bisa dilihat.
