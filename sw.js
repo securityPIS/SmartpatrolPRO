@@ -1,8 +1,10 @@
-// Network-first: selalu ambil versi terbaru saat ada sinyal, pakai cache saat offline.
+// Network-first dengan batas waktu: ambil versi terbaru saat sinyal bagus; kalau jaringan tidak menjawab dalam 3 detik
+// (sinyal lemah di laut) pakai salinan cache supaya aplikasi tetap terbuka. Respons jaringan yang datang belakangan tetap disimpan.
 // Hanya berkas aplikasi sendiri (dan font) yang disimpan; respons Supabase (data, foto, sesi) tidak pernah di-cache.
-const C = 'sp-opr-v17';
+const C = 'sp-opr-v18';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
+const TUNGGU = 3000;
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -10,12 +12,25 @@ self.addEventListener('activate', e => {
   self.clients.claim();
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  const o = new URL(e.request.url).origin;
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const o = new URL(req.url).origin;
   if (o !== self.location.origin && !FONTS.includes(o)) return;
-  e.respondWith(
-    fetch(e.request)
-      .then(res => { const copy = res.clone(); caches.open(C).then(c => c.put(e.request, copy)); return res; })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
-  );
+  const nav = req.mode === 'navigate';
+  const dariCache = () => caches.match(req).then(r => r || (nav ? caches.match('index.html') : undefined));
+  const jaringan = fetch(req).then(res => {
+    if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(C).then(c => c.put(req, copy)); }
+    return res;
+  });
+  e.waitUntil(jaringan.catch(() => {}));
+  e.respondWith(new Promise(resolve => {
+    let selesai = false;
+    const kirim = r => { if (!selesai && r) { selesai = true; resolve(r); } };
+    // Jaringan menang kalau menjawab dalam 3 detik; sesudah itu salinan cache dipakai (kalau ada).
+    const t = setTimeout(() => dariCache().then(kirim), TUNGGU);
+    jaringan.then(r => { clearTimeout(t); kirim(r); }, () => {
+      clearTimeout(t);
+      dariCache().then(r => (r ? kirim(r) : !selesai && (selesai = true, resolve(Response.error()))));
+    });
+  }));
 });

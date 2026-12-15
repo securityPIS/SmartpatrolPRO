@@ -16,13 +16,41 @@
 <script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('sp.theme'))==='dark'?'dark':'light'}catch(e){}</script>
 </head>
 <body>
-<div id="app"><p style="padding:24px">Memuat SmartPatrol…</p></div>
+<div id="app"><p id="boot" style="padding:24px">Memuat SmartPatrol…</p></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 <input id="docin" type="file" accept="image/*,application/pdf" multiple hidden>
 <input id="xlsin" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 <dialog id="menu" class="sheet"></dialog>
 <dialog id="viewer" class="viewer"><img alt="Foto laporan"><button class="ib" data-act="closeViewer" aria-label="Tutup"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+// Pengaman: kalau setelah 8 detik layar masih "Memuat…" (atau aplikasi gagal mulai), tampilkan jalan keluar.
+// Reset hanya menghapus service worker dan cache berkas aplikasi; laporan yang belum terkirim di HP tetap aman.
+(function () {
+  var err = '', shown = false;
+  function show() {
+    var b = document.getElementById('boot'); if (!b || shown) return; shown = true;
+    b.outerHTML = '<div id="boot" style="padding:24px;max-width:420px;font:16px/1.5 system-ui,sans-serif">'
+      + '<p><b>SmartPatrol belum bisa dibuka.</b></p>'
+      + '<p>Coba <b>Muat ulang</b>. Kalau tetap macet, tutup semua tab aplikasi ini, tutup browser sepenuhnya, lalu buka lagi. Bila masih macet, tekan <b>Reset aplikasi</b>; laporan yang belum terkirim tidak ikut terhapus.</p>'
+      + '<p style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="bootReload" style="padding:10px 16px">Muat ulang</button>'
+      + '<button type="button" id="bootReset" style="padding:10px 16px">Reset aplikasi</button></p>'
+      + (err ? '<p style="color:#888;font-size:13px">Detail: ' + String(err).replace(/[&<>"]/g, '').slice(0, 200) + '</p>' : '')
+      + '</div>';
+    document.getElementById('bootReload').onclick = function () { location.reload(); };
+    document.getElementById('bootReset').onclick = function () {
+      var tugas = [];
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) tugas.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+      if (window.caches) tugas.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+      Promise.all(tugas).catch(function () {}).then(function () { location.replace(location.pathname + '?r=' + Date.now()); });
+    };
+  }
+  window.addEventListener('error', function (e) { if (!err) err = e.message || 'error'; });
+  window.addEventListener('unhandledrejection', function (e) { if (!err) err = (e.reason && e.reason.message) || String(e.reason); });
+  window.SP_BOOT_FAIL = function (e) { err = (e && e.message) || String(e); show(); };
+  setTimeout(show, 8000);
+})();
+</script>
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="data.js"></script>
