@@ -2041,19 +2041,39 @@ async function segarkan() {
 if (CLOUD) setInterval(() => { segarKe++; if (supOk() || segarKe % 5 === 0) segarkan(); }, 60000);
 
 /* ---------- Mulai ---------- */
+// Batas waktu: IndexedDB di Safari iPhone dan kunci sesi Supabase kadang tidak pernah menjawab.
+// Layar pertama tidak boleh menunggu tanpa batas; jawaban yang terlambat tetap dipakai saat datang.
+const LEWAT = Symbol('lewat');
+const batas = (p, ms) => Promise.race([Promise.resolve(p), new Promise(res => setTimeout(() => res(LEWAT), ms))]);
 (async () => {
   me = asMe(PETUGAS.find(p => p.id === LS.get('petugas'))); if (me && !me.kapal) me = null; // off duty bulan ini
   if (document.documentElement.dataset.theme === 'dark') $('meta[name=theme-color]').content = '#0a1630';
   if (!me) { const last = PETUGAS.find(p => p.id === LS.get('lastPetugas')); if (last) { pickId = last.id; Q = namaP(last); } }
-  try { R = await allR(); } catch { R = []; toast('Penyimpanan HP tidak tersedia; laporan tidak akan tersimpan.'); }
-  if (CLOUD) {
-    // Sesi supervisor tersimpan: anggap aktif (data dari server tetap dikunci RLS), lalu cek ulang di latar.
-    const { data } = await sbS.auth.getSession();
-    if (data.session) { supAktif = true; cekSupervisor().then(ok => { if (ok === false) keluarSupervisor(); }); }
-  }
+  // Laporan di HP dan sesi supervisor dibaca bersamaan, masing-masing paling lama 4 detik.
+  const pLaporan = allR(), pSesi = CLOUD ? sbS.auth.getSession() : null;
+  const terima = (lap, lambat) => {
+    const ada = new Set(lap.map(r => r.id)); R = [...lap, ...R.filter(r => !ada.has(r.id))];
+    if (lambat) { sync(); if (bolehRender()) render(); }
+  };
+  const sesi = ({ data }, lambat) => {
+    if (!data?.session) return;
+    supAktif = true; cekSupervisor().then(ok => { if (ok === false) keluarSupervisor(); });
+    if (lambat && SUP[route().r]) render();
+  };
+  const [lap, ses] = await Promise.all([
+    batas(pLaporan.catch(() => { toast('Penyimpanan HP tidak tersedia; laporan tidak akan tersimpan.'); return []; }), 4000),
+    pSesi ? batas(pSesi.catch(() => ({ data: {} })), 4000) : null,
+  ]);
+  if (lap === LEWAT) {
+    console.warn('IndexedDB belum menjawab setelah 4 detik');
+    toast('Penyimpanan HP lambat merespons. Kalau laporan lama tidak muncul, tutup Safari/Chrome lalu buka lagi.');
+    pLaporan.then(x => terima(x, true), () => {});
+  } else terima(lap, false);
+  if (ses === LEWAT) { console.warn('Sesi supervisor belum terbaca setelah 4 detik'); pSesi.then(x => sesi(x, true), () => {}); }
+  else if (ses) sesi(ses, false);
   if (!location.hash) history.replaceState(null, '', me ? '#/home' : '#/pilih');
   render(); locate(); sync();
   if (CLOUD) segarkan();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-})();
+})().catch(e => { console.error('Gagal memulai aplikasi', e); window.SP_BOOT_FAIL?.(e); });
 }
