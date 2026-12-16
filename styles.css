@@ -460,6 +460,16 @@ dialog{color:var(--ink)}
 .pst.jalan{background:#ffb347;color:#3a2200}
 .pst.selesai{background:#1f9d6b;color:#fff}
 td[data-l="Security level"] small{display:block;margin-top:4px;color:var(--muted);font-size:12.5px}
+/* Kartu kapal & nama kapal di tabel: klik untuk membuka detail kapal (hanya lihat) */
+a.fs{color:inherit;text-decoration:none;transition:transform 160ms var(--ease-out),background-color 150ms ease,border-color 150ms ease}
+a.fs:active{transform:scale(.98)}
+@media(hover:hover) and (pointer:fine){a.fs:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.34)}a.fs.miss:hover{background:rgba(255,106,69,.18);border-color:#ff6a45}}
+.cpleg .cphint{margin-left:auto;color:var(--onband)}
+.tk{color:inherit;text-decoration:none}
+@media(hover:hover) and (pointer:fine){.tk:hover b{text-decoration:underline;text-underline-offset:3px}}
+/* Tanda "Hanya lihat" di header detail kapal (supervisor) */
+.rotag{display:inline-flex;align-items:center;gap:6px;margin:0 6px 0 2px;padding:7px 10px;border-radius:6px;background:rgba(255,255,255,.12);color:#fff;font:700 13px/1 var(--font);white-space:nowrap}
+@media(max-width:360px){.rotag{padding:7px 8px}.rotag span{display:none}}
 /* Riwayat per hari */
 .rw-sum{margin:0 0 14px;font-size:14px;color:var(--muted)}
 .rw .sec small{font:600 14px/1 var(--font);color:var(--muted);margin-left:6px}
