@@ -639,11 +639,16 @@ const lastSecLevel = () => mine().filter(r => r.type === 'rutin' && r.data.heade
 const secPill = l => (l ? `<span class="pill ${l === '3' ? 'bad' : l === '2' ? 'warn' : 'ok'}">Security Level ${esc(l)}</span>` : '');
 const lastLokasi = () => { const r = mine().sort(byCreated).find(x => x.type === 'rutin' || x.type === 'aktivitas'); return r ? (r.type === 'rutin' ? r.data.header.lokasi : r.data.mulai.lokasi) : ''; };
 const fmtVal = v => (Array.isArray(v) ? v.join(', ') : v === 'ya' ? 'Ya' : v === 'tidak' ? 'Tidak' : v);
-function itemRow(r) {
+// det = awal tautan detail laporan: #/detail/ di HP petugas, #/armada/<kapal>/detail/ untuk supervisor.
+function itemRow(r, det = '#/detail/') {
   const t = temuanOf(r), late = r.type === 'rutin' && r.data.terlambat;
-  return `<a class="row" href="#/detail/${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${late ? '<span class="pill warn">Terlambat</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : ''}</span></a>`;
+  return `<a class="row" href="${det}${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${late ? '<span class="pill warn">Terlambat</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : ''}</span></a>`;
 }
-const runCard = r => `<div class="card"><span class="ri">${ic(AKT[r.akt].ic)}</span><span class="rt"><b>${esc(aktNama(r))}</b><small>Sejak ${hm(r.data.mulai.at)} ∙ ${dur(Date.now() - new Date(r.data.mulai.at))} ∙ ${esc(r.data.mulai.lokasi)}</small></span><a class="btn sm" href="#/selesai/${r.id}">Selesaikan</a></div>`;
+// Supervisor (c.ro): tanpa tombol Selesaikan; kartu membuka detail aktivitasnya.
+const runCard = (r, c) => {
+  const isi = `<span class="ri">${ic(AKT[r.akt].ic)}</span><span class="rt"><b>${esc(aktNama(r))}</b><small>Sejak ${hm(r.data.mulai.at)} ∙ ${dur(Date.now() - new Date(r.data.mulai.at))} ∙ ${esc(r.data.mulai.lokasi)}</small></span>`;
+  return c?.ro ? `<a class="card" href="${c.det}${r.id}">${isi}<span class="pill open">Berjalan</span>${ic('chev', 18)}</a>` : `<div class="card">${isi}<a class="btn sm" href="#/selesai/${r.id}">Selesaikan</a></div>`;
+};
 
 /* ---------- Tampilan: pilih nama ---------- */
 // Dropdown nama yang bisa dicari (combobox). Pilih nama → kapal tampil → Masuk.
@@ -712,21 +717,33 @@ ${CLOUD ? (PETUGAS.length ? '' : `<small class="note-s">${esc(awanErr || 'Daftar
 // Status bagian-bagian patroli dari draf yang tersimpan (fungsi validasi membaca F, jadi F dipinjam sebentar).
 const withF = (f, fn) => { const keep = F; F = f; try { return fn(); } finally { F = keep; } };
 let homeShift = null; // shift yang dipilih di beranda; kosong = shift yang sedang berjalan
-const sudahLapor = (key, tanggal) => mine().find(r => r.type === 'rutin' && r.data.tanggal === tanggal && r.data.key === key);
-function patrolList(key, tanggal, rep, now) {
+const sudahLapor = (key, tanggal, reps = mine()) => reps.find(r => r.type === 'rutin' && r.data.tanggal === tanggal && r.data.key === key);
+// ro = tampilan supervisor (hanya lihat): { det: awal tautan detail, jalan: status checkpoint patroli yang belum dikirim }.
+function patrolList(key, tanggal, rep, now, ro = null) {
   const x = slotInfo(key, tanggal), names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
   const row = (s, cls, mark, sub, href, nm = names[s]) => `<${href ? `a href="${href}"` : 'div'} class="row pr ${cls}"><i class="pi">${mark}</i><span class="rt"><b>${esc(nm)}</b><small>${sub}</small></span>${href ? ic('chev', 18) : ''}</${href ? 'a' : 'div'}>`;
   const ok = ic('check', 18), warn = ic('alert', 18);
   if (rep) {
-    const h = rep.data.header;
-    return row(0, 'ok', ok, `${esc(h.kondisi)} ∙ ${esc(h.lokasi)}${h.seclevel ? ` ∙ Security Level ${esc(h.seclevel)}` : ''}`, `#/detail/${rep.id}`)
-      + rep.data.titik.map((t, i) => { const n = temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0); return row(i + 1, n ? 'temuan' : 'aman', n ? warn : ok, n ? `${n} temuan` : 'Aman, semua butir sesuai', `#/detail/${rep.id}`, t.nama); }).join('')
-      + row(names.length - 1, 'ok', ok, `Terkirim ${hm(rep.createdAt)}${rep.data.terlambat ? ' ∙ terlambat' : ''}`, `#/detail/${rep.id}`);
+    const h = rep.data.header, det = `${ro?.det || '#/detail/'}${rep.id}`;
+    return row(0, 'ok', ok, `${esc(h.kondisi)} ∙ ${esc(h.lokasi)}${h.seclevel ? ` ∙ Security Level ${esc(h.seclevel)}` : ''}`, det)
+      + rep.data.titik.map((t, i) => { const n = temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0); return row(i + 1, n ? 'temuan' : 'aman', n ? warn : ok, n ? `${n} temuan` : 'Aman, semua butir sesuai', det, t.nama); }).join('')
+      + row(names.length - 1, 'ok', ok, `Terkirim ${hm(rep.createdAt)}${rep.data.terlambat ? ' ∙ terlambat' : ''}`, det);
   }
   const icon = s => (s && s <= NT() ? s : s ? ic('doc', 16) : ic('pin', 16));
   if (now < x.start) return names.map((_, s) => row(s, 'off', icon(s), `Dibuka pukul ${pad(x.start.getHours())}.00`)).join('');
   // Shift terlewat tanpa laporan: isian yang sempat disimpan tetap bisa dibuka, tetapi hanya untuk dilihat.
   const lewat = now >= x.end;
+  // Supervisor: isi draf tidak terlihat, hanya status tiap checkpoint dari HP petugas. Baris tidak bisa diketuk.
+  if (ro) {
+    const jl = ro.jalan;
+    return names.map((_, s) => {
+      if (s === 0) return row(0, lewat ? 'off' : '', ic(lewat ? 'lock' : 'pin', 16), lewat ? (jl ? 'Sempat diisi, laporan tidak dikirim' : 'Tidak diisi') : jl ? 'Patroli sedang diisi petugas' : 'Petugas belum mulai patroli');
+      if (s === NT() + 1) return row(s, lewat ? 'off' : '', ic(lewat ? 'lock' : 'doc', 16), lewat ? 'Laporan tidak dikirim' : 'Menunggu petugas mengirim laporan');
+      const st = jl?.[TITIK[s - 1].key];
+      return st === 'temuan' ? row(s, 'temuan', warn, 'Ada temuan ∙ belum dikirim') : st === 'aman' ? row(s, 'aman', ok, 'Aman ∙ belum dikirim')
+        : row(s, lewat ? 'off' : '', s, lewat ? 'Tidak diperiksa' : 'Belum diperiksa');
+    }).join('');
+  }
   const d = (lewat ? draftLama : draftFor)(key, tanggal) || withF(null, () => newRutin(key, tanggal));
   return withF(d, () => names.map((_, s) => {
     const href = lewat ? `#/lihat/${key}/${tanggal}/${s}` : `#/rutin/${key}/${s}`;
@@ -736,12 +753,39 @@ function patrolList(key, tanggal, rep, now) {
     return row(s, tem ? 'temuan' : st, tem ? warn : done ? ok : s, tem ? `${tem} temuan${done ? '' : ' ∙ belum lengkap'}` : done ? 'Aman, semua butir sesuai' : st === 'isi' ? 'Belum lengkap' : lewat ? 'Tidak diperiksa' : 'Belum diperiksa', href);
   }).join(''));
 }
+// Konteks tampilan kapal. Petugas: kapalnya sendiri. Supervisor: satu kapal yang dibuka dari dashboard, hanya lihat
+// (ro: tanpa formulir, tombol isi/kirim/selesaikan; det/base: tautan laporan dan menu bawah tetap di #/armada/<kapal>).
+const ctxPetugas = () => ({ k: kapal(), reps: mine(), ro: false, det: '#/detail/', base: '#' });
+const ctxLihat = k => ({ k, reps: R.filter(r => r.kapalId === k.id), ro: true, det: `#/armada/${k.id}/detail/`, base: `#/armada/${k.id}` });
+// Supervisor: status checkpoint patroli yang sedang diisi (belum dikirim) di satu kapal. null bila belum mulai.
+// Mode server: tabel patroli_berjalan (dikirim HP petugas). Prototipe: draf yang tersimpan di HP ini.
+function jalanOf(kid, key, tanggal) {
+  if (CLOUD) return BERJALAN.find(b => b.kapal_id === kid && b.shift === key && b.tanggal === tanggal)?.status || null;
+  for (const p of PETUGAS) for (const d of [LS.get('draft.' + p.id), LS.get('prev.draft.' + p.id)]) {
+    const st = d?.kapal === kid && d.key === key && d.tanggal === tanggal ? statusDraf(d) : null;
+    if (st) return st;
+  }
+  return null;
+}
+// Lokasi dan cuaca terakhir yang dilaporkan kapal ini (supervisor). HP petugas memakai GPS-nya sendiri (env).
+function lokasiKapal(reps) {
+  const r = reps.filter(x => x.type === 'rutin' || x.type === 'aktivitas').sort(byCreated)[0], h = r && (r.type === 'rutin' ? r.data.header : r.data.mulai);
+  if (!h?.lokasi) return null;
+  return { tempat: h.lokasi, cuaca: r.type === 'rutin' ? h.cuaca || h.wx?.cuaca : '', suhu: r.type === 'rutin' ? h.wx?.suhu : null, at: r.createdAt };
+}
+const petugasKapal = kid => (tugasBulan(bulanKey())[kid] || []).map(id => PETUGAS.find(p => p.id === id)).filter(Boolean);
 function vHome() {
-  const k = kapal(), now = new Date(), s = slotNow(now), reps = mine();
-  const rutinOf = key => sudahLapor(key, s.tanggal);
-  const sel = SLOTS[homeShift] ? homeShift : s.key, si = slotInfo(sel, s.tanggal), cur = rutinOf(sel);
-  const lewat = !cur && now >= si.end, dr = !cur && (lewat ? draftLama : draftFor)(sel, s.tanggal);
-  const states = cur ? Object.fromEntries(cur.data.titik.map(t => [t.key, t.status])) : dr ? Object.fromEntries(TITIK.map((T, i) => [T.key, statusTitik(i, dr)])) : {};
+  const c = ctxPetugas();
+  return { title: c.k.nama, sub: `${namaP(me)} ∙ ${c.k.jenis}`, body: beranda(c) };
+}
+let lihatShift = { kid: null, key: null }; // shift yang dipilih supervisor di beranda kapal (hanya lihat)
+function beranda(c) {
+  const { k, reps, ro } = c, now = new Date(), s = slotNow(now);
+  const rutinOf = key => sudahLapor(key, s.tanggal, reps);
+  const pilih = ro ? (lihatShift.kid === k.id ? lihatShift.key : null) : homeShift;
+  const sel = SLOTS[pilih] ? pilih : s.key, si = slotInfo(sel, s.tanggal), cur = rutinOf(sel);
+  const lewat = !cur && now >= si.end, dr = !cur && !ro && (lewat ? draftLama : draftFor)(sel, s.tanggal), jl = !cur && ro ? jalanOf(k.id, sel, s.tanggal) : null;
+  const states = cur ? Object.fromEntries(cur.data.titik.map(t => [t.key, t.status])) : dr ? Object.fromEntries(TITIK.map((T, i) => [T.key, statusTitik(i, dr)])) : jl || {};
   // Kartu shift = pemilih shift; daftar titik di bawahnya mengikuti shift yang dipilih.
   const slotCard = key => {
     const x = slotInfo(key, s.tanggal), rep = rutinOf(key); let st, cls;
@@ -749,10 +793,12 @@ function vHome() {
     else if (now < x.start) { st = `Dibuka ${pad(x.start.getHours())}.00`; cls = ''; }
     else if (now < x.end) { st = `Dibuka ∙ sisa ${dur(x.end - now)}`; cls = 'open'; }
     else { st = 'Terlewat ∙ tidak dilaporkan'; cls = 'bad'; }
-    return `<button type="button" class="slot ${cls}" data-act="pickShift" data-k="${key}" aria-pressed="${key === sel}"><span class="sl">${x.label}</span><span class="sw">${win(x)}</span><span class="pill ${cls}">${esc(st)}</span></button>`;
+    return `<button type="button" class="slot ${cls}" data-act="${ro ? 'lihatShift' : 'pickShift'}" data-k="${key}" aria-pressed="${key === sel}"><span class="sl">${x.label}</span><span class="sw">${win(x)}</span><span class="pill ${cls}">${esc(st)}</span></button>`;
   };
-  const nT = cur ? cur.data.titik.length : NT(), doneN = cur ? nT : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : 0;
-  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${lewat ? `<p class="callout">${ic('lock', 16)} Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now)}</div>`;
+  const nT = cur ? cur.data.titik.length : NT();
+  const doneN = cur ? nT : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : jl ? TITIK.filter(T => jl[T.key] === 'aman' || jl[T.key] === 'temuan').length : 0;
+  const tutup = ro ? 'Shift ini sudah terlewat dan laporannya tidak dikirim.' : 'Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.';
+  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${lewat ? `<p class="callout">${ic('lock', 16)} ${tutup}</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now, ro ? { det: c.det, jalan: jl } : null)}</div>`;
   const run = reps.filter(r => r.type === 'aktivitas' && !r.data.selesai).sort(byMulai);
   const today = reps.filter(r => ymd(new Date(r.createdAt)) === ymd(now)), tem = today.reduce((n, r) => n + temuanOf(r), 0);
   // Ringkasan laporan selain patroli rutin (hari ini), bukan tautan ke formulir.
@@ -761,16 +807,19 @@ function vHome() {
   const lain = reps.filter(r => r.type !== 'rutin' && (isToday(r.createdAt) || (r.type === 'aktivitas' && r.data.selesai && isToday(r.data.selesai.at)))).sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
   const sg = (n, l, i, hot) => `<div class="sg${hot && n ? ' hot' : ''}">${ic(i, 18)}<b>${n}</b><small>${l}</small></div>`;
   const ringkas = `<div class="sumgrid">${sg(run.length, 'aktivitas berjalan', 'anchor')}${sg(aktDone, 'aktivitas selesai', 'check')}${sg(cnt('sounding'), 'laporan sounding', 'ruler')}${sg(cnt('lop'), 'Letter of Protest', 'lop', 1)}${sg(cnt('dokumen'), 'dokumen lain', 'doc')}${sg(tem, 'temuan', 'alert', 1)}</div>
-${lain.length ? `<div class="list">${lain.slice(0, 5).map(itemRow).join('')}</div>${lain.length > 5 ? `<p class="meta"><a href="#/riwayat">Lihat ${lain.length - 5} laporan lainnya di Riwayat</a></p>` : ''}` : '<p class="empty">Belum ada aktivitas, sounding, LoP, atau dokumen lain hari ini.</p>'}`;
-  return {
-    title: k.nama, sub: `${namaP(me)} ∙ ${k.jenis}`,
-    body: `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${env ? `<p><span class="wxl">${ic('pin', 16)}${esc(env.tempat || `${env.lat}, ${env.lng}`)}</span>${env.wx ? ` ∙ <span class="wxl">${ic(wxIcon(env.wx.cuaca), 16)}${env.wx.cuaca} ${env.wx.suhu}°C</span>` : ''}</p>` : ''}${shipSVG(states, null, !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
+${lain.length ? `<div class="list">${lain.slice(0, 5).map(r => itemRow(r, c.det)).join('')}</div>${lain.length > 5 ? `<p class="meta"><a href="${c.base}/riwayat">Lihat ${lain.length - 5} laporan lainnya di Riwayat</a></p>` : ''}` : '<p class="empty">Belum ada aktivitas, sounding, LoP, atau dokumen lain hari ini.</p>'}`;
+  // Petugas: lokasi & cuaca dari GPS HP. Supervisor: lokasi & cuaca terakhir yang dilaporkan kapal, plus petugas bulan ini.
+  const lok = ro ? lokasiKapal(reps) : env && { tempat: env.tempat || `${env.lat}, ${env.lng}`, cuaca: env.wx?.cuaca, suhu: env.wx?.suhu };
+  const lokP = lok ? `<p><span class="wxl">${ic('pin', 16)}${esc(lok.tempat)}</span>${lok.cuaca ? ` ∙ <span class="wxl">${ic(wxIcon(lok.cuaca), 16)}${esc(lok.cuaca)}${lok.suhu != null ? ` ${esc(lok.suhu)}°C` : ''}</span>` : ''}${lok.at ? ` ∙ dilaporkan ${dayLabel(lok.at) === 'Hari ini' ? '' : tgl(lok.at) + ' '}${hm(lok.at)}` : ''}</p>` : '';
+  const pt = ro ? petugasKapal(k.id) : [];
+  const ptP = ro ? `<p><span class="wxl">${ic('users', 16)}${pt.length ? esc(pt.map(namaP).join(', ')) : 'Belum ada petugas bulan ini'}</span></p>` : '';
+  return `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${ptP}${lokP}${shipSVG(states, null, !ro && !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
+${ro && !CLOUD && !reps.length ? `<p class="callout" style="margin-top:16px">Prototipe: belum ada laporan kapal ini di perangkat ini. Status kapal ini di dashboard memakai data contoh.</p>` : ''}
 <div class="slots">${slotCard('pagi')}${slotCard('malam')}</div>
 ${cta}
-${run.length ? `<h2 class="sec">Aktivitas berjalan</h2><div class="list">${run.map(runCard).join('')}</div>` : ''}
+${run.length ? `<h2 class="sec">Aktivitas berjalan</h2><div class="list">${run.map(r => runCard(r, c)).join('')}</div>` : ''}
 <h2 class="sec">Ringkasan laporan lain ∙ hari ini</h2>
-${ringkas}`,
-  };
+${ringkas}`;
 }
 
 /* ---------- Tampilan: patroli rutin ---------- */
@@ -942,16 +991,17 @@ async function kirimRutin() {
 }
 
 /* ---------- Tampilan: aktivitas ---------- */
-function vAktivitas() {
-  const reps = mine().filter(r => r.type === 'aktivitas'), run = reps.filter(r => !r.data.selesai).sort(byMulai);
+function vAktivitas() { const c = ctxPetugas(); return { title: 'Aktivitas', sub: c.k.nama, body: aktivitasBody(c) }; }
+// Supervisor (c.ro): tanpa tombol mulai aktivitas baru.
+function aktivitasBody(c) {
+  const reps = c.reps.filter(r => r.type === 'aktivitas'), run = reps.filter(r => !r.data.selesai).sort(byMulai);
   const fin = reps.filter(r => r.data.selesai).sort((a, b) => b.data.selesai.at.localeCompare(a.data.selesai.at)).slice(0, 5);
-  return {
-    title: 'Aktivitas', sub: kapal().nama,
-    body: `${run.length ? `<h2 class="sec" style="margin-top:4px">Sedang berjalan</h2><div class="list">${run.map(runCard).join('')}</div>` : ''}
-<h2 class="sec"${run.length ? '' : ' style="margin-top:4px"'}>Mulai aktivitas baru</h2>
-<div class="tiles">${Object.entries(AKT).map(([k, a]) => `<a class="tile" href="#/mulai/${k}">${ic(a.ic, 26)}<span>${a.nama}</span></a>`).join('')}</div>
-${fin.length ? `<h2 class="sec">Selesai baru-baru ini</h2><div class="list">${fin.map(itemRow).join('')}</div>` : ''}`,
-  };
+  const h = (t, first) => `<h2 class="sec"${first ? ' style="margin-top:4px"' : ''}>${t}</h2>`;
+  return `${run.length ? `${h('Sedang berjalan', 1)}<div class="list">${run.map(r => runCard(r, c)).join('')}</div>` : ''}
+${c.ro ? '' : `${h('Mulai aktivitas baru', !run.length)}
+<div class="tiles">${Object.entries(AKT).map(([k, a]) => `<a class="tile" href="#/mulai/${k}">${ic(a.ic, 26)}<span>${a.nama}</span></a>`).join('')}</div>`}
+${fin.length ? `${h('Selesai baru-baru ini', c.ro && !run.length)}<div class="list">${fin.map(r => itemRow(r, c.det)).join('')}</div>` : ''}
+${c.ro && !reps.length ? '<p class="empty">Belum ada aktivitas tercatat di kapal ini.</p>' : ''}`;
 }
 function vMulai(type) {
   const A = AKT[type]; if (!A) return vAktivitas();
@@ -1009,15 +1059,14 @@ async function simpanSelesai() {
 }
 
 /* ---------- Tampilan: dokumen ---------- */
-function vDokumen() {
-  const docs = mine().filter(r => r.type === 'sounding' || r.type === 'lop' || r.type === 'dokumen').sort(byCreated).slice(0, 10);
-  return {
-    title: 'Dokumen', sub: kapal().nama,
-    body: `<div class="docs"><a class="doc" href="#/sounding"><span class="ri big">${ic('ruler', 26)}</span><b>Laporan sounding</b><small>Nilai di setiap titik, foto pembacaan, dan dokumen bertanda tangan</small></a>
+function vDokumen() { const c = ctxPetugas(); return { title: 'Dokumen', sub: c.k.nama, body: dokumenBody(c) }; }
+// Supervisor (c.ro): hanya daftar dokumen, tanpa tombol unggah.
+function dokumenBody(c) {
+  const docs = c.reps.filter(r => r.type === 'sounding' || r.type === 'lop' || r.type === 'dokumen').sort(byCreated).slice(0, 10);
+  return `${c.ro ? '' : `<div class="docs"><a class="doc" href="#/sounding"><span class="ri big">${ic('ruler', 26)}</span><b>Laporan sounding</b><small>Nilai di setiap titik, foto pembacaan, dan dokumen bertanda tangan</small></a>
 <a class="doc" href="#/lop"><span class="ri big">${ic('lop', 26)}</span><b>Letter of Protest</b><small>Hanya jika ada. Supervisor langsung diberi tahu</small></a>
-<a class="doc add" href="#/doklain"><span class="ri big">${ic('plus', 26)}</span><b>Dokumen lain</b><small>DoS, crew list, NOR, SOF, B/L, berita acara, atau dokumen apa pun</small></a></div>
-<h2 class="sec">Dokumen terakhir</h2>${docs.length ? `<div class="list">${docs.map(itemRow).join('')}</div>` : '<p class="empty">Belum ada dokumen dari kapal ini.</p>'}`,
-  };
+<a class="doc add" href="#/doklain"><span class="ri big">${ic('plus', 26)}</span><b>Dokumen lain</b><small>DoS, crew list, NOR, SOF, B/L, berita acara, atau dokumen apa pun</small></a></div>`}
+<h2 class="sec"${c.ro ? ' style="margin-top:4px"' : ''}>Dokumen terakhir</h2>${docs.length ? `<div class="list">${docs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Belum ada dokumen dari kapal ini.</p>'}`;
 }
 const prevSoundings = () => mine().filter(r => r.type === 'sounding').sort(byCreated);
 const recentAkt = types => mine().filter(r => r.type === 'aktivitas' && (!types || types.includes(r.akt)) && Date.now() - new Date(r.data.mulai.at) < 14 * 864e5).sort(byMulai);
@@ -1112,26 +1161,37 @@ async function simpanDok() {
 const dayLabel = d => { const s = ymd(new Date(d)), t = new Date(); if (s === ymd(t)) return 'Hari ini'; t.setDate(t.getDate() - 1); return s === ymd(t) ? 'Kemarin' : tglPanjang(d); };
 // Riwayat = log per hari, dari hari pertama kapal ini memakai aplikasi sampai hari ini.
 // Tiap hari menampilkan status Shift 1/Shift 2 (termasuk yang terlewat) dan semua laporan hari itu.
-function vRiwayat() {
-  const list = mine().sort(byCreated), now = new Date(), today = ymd(now), kk = 'awal.' + me.kapal;
-  if (!LS.get(kk)) LS.set(kk, today);
-  const first = [LS.get(kk), ...list.map(r => ymd(new Date(r.createdAt)))].sort()[0];
+function vRiwayat() { const c = ctxPetugas(); return { title: 'Riwayat', sub: `${c.k.nama} ∙ semua petugas`, body: riwayatBody(c) }; }
+// Supervisor (c.ro): mulai dari laporan tertua kapal ini yang termuat. Mode server memuat laporan 7 hari terakhir,
+// jadi hari sebelum itu tidak ditampilkan (supaya tidak terbaca "Terlewat" padahal datanya hanya belum dimuat).
+function riwayatBody(c) {
+  const list = [...c.reps].sort(byCreated), now = new Date(), today = ymd(now);
+  let first;
+  if (c.ro) {
+    const batasAwal = CLOUD ? ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)) : '';
+    first = [today, ...list.map(r => ymd(new Date(r.createdAt)))].sort()[0];
+    if (first < batasAwal) first = batasAwal;
+  } else {
+    const kk = 'awal.' + c.k.id;
+    if (!LS.get(kk)) LS.set(kk, today);
+    first = [LS.get(kk), ...list.map(r => ymd(new Date(r.createdAt)))].sort()[0];
+  }
   const byDay = {}; list.forEach(r => { (byDay[ymd(new Date(r.createdAt))] ||= []).push(r); });
   const days = []; for (let d = fromYmd(today); ymd(d) >= first; d.setDate(d.getDate() - 1)) days.push(ymd(d));
   const shift = (day, key) => {
     const x = slotInfo(key, day), rep = list.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
     const [cls, t] = rep ? [rep.data.terlambat ? 'warn' : 'ok', `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ${hm(rep.createdAt)}`] : now < x.start ? ['', 'Belum dibuka'] : now < x.end ? ['open', 'Sedang berjalan'] : ['bad', 'Terlewat'];
     const inner = `<b>${x.label}</b><span class="pill ${cls}">${t}</span>`;
-    return rep ? `<a class="rs" href="#/detail/${rep.id}">${inner}</a>` : `<div class="rs">${inner}</div>`;
+    return rep ? `<a class="rs" href="${c.det}${rep.id}">${inner}</a>` : `<div class="rs">${inner}</div>`;
   };
-  const body = `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${list.length} laporan</p>`
+  const shown = list.filter(r => ymd(new Date(r.createdAt)) >= first).length;
+  return `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>`
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
       return `<section class="rw"><h2 class="sec"${i ? '' : ' style="margin-top:4px"'}>${esc(dayLabel(d))}${day === today || dayLabel(d) === 'Kemarin' ? ` <small>${tgl(d)}</small>` : ''}</h2>
 <div class="rshift">${shift(day, 'pagi')}${shift(day, 'malam')}</div>
-${rs.length ? `<div class="list">${rs.map(itemRow).join('')}</div>` : '<p class="empty">Tidak ada laporan di hari ini.</p>'}</section>`;
+${rs.length ? `<div class="list">${rs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Tidak ada laporan di hari ini.</p>'}</section>`;
     }).join('');
-  return { title: 'Riwayat', sub: `${kapal().nama} ∙ semua petugas`, body };
 }
 const gallery = (arr = []) => (arr.length ? `<div class="photos">${arr.map(f => (f.type === 'application/pdf' ? `<a class="ph" href="${f.src}" download="${esc(f.name)}"><div class="pdf">${ic('doc', 28)}<span>${esc(f.name)}</span></div></a>` : `<button type="button" class="ph" data-act="view"><img src="${f.src}" alt="Foto laporan"></button>`)).join('')}</div>` : '');
 // Laporan lama (sebelum format 5W 1H) tetap bisa dibaca.
@@ -1142,6 +1202,10 @@ const kvSpec = (fields, x) => fields.filter(f => f.t !== 'photo' && x[f.k] != nu
 const aktSec = (title, x, fields, jamL) => `<section class="dt"><div class="dt-h"><h3>${title}</h3><small class="muted">${tgl(x.at)}</small></div><dl class="kv sm"><dt>${esc(jamL)}</dt><dd>${hm(x.at)}${x.edited ? ` <span class="pill warn">diubah manual</span><br><small class="muted">${esc(x.alasan)}</small>` : ''}</dd>${x.lokasi ? `<dt>Lokasi</dt><dd>${esc(x.lokasi)}</dd>` : ''}<dt>Petugas</dt><dd>${esc(x.petugasNama)}</dd>${kvSpec(fields, x)}${x.kejadian ? `<dt>Kejadian</dt><dd>${x.kejadian === 'ya' ? 'Ada' : 'Tidak ada'}</dd>` : ''}${x.ket ? `<dt>Keterangan</dt><dd>${esc(x.ket)}</dd>` : ''}</dl>${x.kejadian === 'ya' ? (x.tm?.apa ? w5View(x.tm) : tmView(x.tm) + `<p>${esc(x.uraian)}</p>`) : ''}${gallery([...(x.foto || []), ...(x.fsegel || [])])}</section>`;
 function vDetail(id) {
   const r = R.find(x => x.id === id); if (!r) return vRiwayat();
+  return { back: '#/riwayat', title: titleOf(r), sub: shipName(r.kapalId), nav: false, body: detailBody(r) };
+}
+// ro = tampilan supervisor: aktivitas yang masih berjalan tidak bisa diselesaikan dari sini.
+function detailBody(r, ro = false) {
   let b = '';
   if (r.type === 'rutin') {
     const h = r.data.header;
@@ -1156,7 +1220,7 @@ function vDetail(id) {
       }).join('');
   } else if (r.type === 'aktivitas') {
     const A = AKT[r.akt];
-    b = aktSec('Mulai', r.data.mulai, A.m, A.jamM || 'Jam mulai') + (r.data.selesai ? aktSec('Selesai', r.data.selesai, A.s, A.jamS || 'Jam selesai') : `<div class="callout">Aktivitas masih berjalan. <a href="#/selesai/${r.id}"><b>Selesaikan sekarang</b></a></div>`);
+    b = aktSec('Mulai', r.data.mulai, A.m, A.jamM || 'Jam mulai') + (r.data.selesai ? aktSec('Selesai', r.data.selesai, A.s, A.jamS || 'Jam selesai') : `<div class="callout">Aktivitas masih berjalan.${ro ? '' : ` <a href="#/selesai/${r.id}"><b>Selesaikan sekarang</b></a>`}</div>`);
   } else if (r.type === 'sounding') {
     const d = r.data;
     b = `<dl class="kv"><dt>Tahap</dt><dd>${esc(d.tahap)}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}${d.saksi?.length ? `<dt>Disaksikan</dt><dd>${esc(d.saksi.join(', '))}</dd>` : ''}</dl>
@@ -1170,7 +1234,7 @@ function vDetail(id) {
     b = `<dl class="kv"><dt>Nomor</dt><dd>${esc(d.no)}</dd><dt>Tanggal</dt><dd>${tgl(fromYmd(d.tgl))}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}<dt>Dari → ke</dt><dd>${esc(d.oleh)} → ${esc(d.ke)}</dd><dt>Perihal</dt><dd>${esc(d.perihal)}</dd>${d.status ? `<dt>Status</dt><dd>${esc(d.status)}</dd>` : ''}</dl><p style="margin:0 0 16px">${esc(d.ringkas)}</p>${gallery(d.dok)}`;
   }
   const meta = `<dl class="kv"><dt>Dibuat oleh</dt><dd>${esc(r.petugasNama)}</dd><dt>Waktu</dt><dd>${tglPanjang(r.createdAt)} ∙ ${hm(r.createdAt)} ${tz()}</dd><dt>Posisi</dt><dd>${r.gps ? `${posTxt(r.gps)}<br>${mapLink(mapsUrl(r.gps), 'Lihat di Google Maps')}` : 'Tidak tersedia'}</dd><dt>Status kirim</dt><dd>${r.sync === 'terkirim' ? `Terkirim ${hm(r.serverAt)}` : 'Menunggu sinyal'}</dd></dl>`;
-  return { back: '#/riwayat', title: titleOf(r), sub: shipName(r.kapalId), nav: false, body: b + meta };
+  return b + meta;
 }
 
 /* ---------- Tampilan: dashboard supervisor ---------- */
@@ -1271,11 +1335,11 @@ function vDashboard() {
     right: supRight('dashboard'),
     body: !n ? `<section class="dhero"><h1>Belum ada kapal</h1><p>Mulai dengan mengimpor daftar personel dari Excel di halaman <a href="#/petugas" style="color:inherit">Data petugas</a>. Kapal di kolom KAPAL ikut ditambahkan otomatis.</p></section>` : `<section class="dhero"><h1>${head}</h1>
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div><b>${runN}</b><span>aktivitas berjalan</span></div></div>
-<div class="fleet">${fl.map(x => `<div class="fs ${x[s.key].st}">${cpShip(cpStates(x, s.key))}<b title="${esc(x.k.nama)}">${esc(x.k.nama)}</b><div class="fs-st"><i class="pst ${pstOf(x[s.key])}">${PST[pstOf(x[s.key])]}</i><small>${pstInfo(x[s.key], si)}</small></div></div>`).join('')}</div>
-<p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span></p></section>
+<div class="fleet">${fl.map(x => `<a class="fs ${x[s.key].st}" href="#/armada/${esc(x.k.id)}" title="Lihat detail ${esc(x.k.nama)}">${cpShip(cpStates(x, s.key))}<b>${esc(x.k.nama)}</b><div class="fs-st"><i class="pst ${pstOf(x[s.key])}">${PST[pstOf(x[s.key])]}</i><small>${pstInfo(x[s.key], si)}</small></div></a>`).join('')}</div>
+<p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span><span class="cphint">${ic('eye', 15)}Klik kapal untuk melihat detailnya</span></p></section>
 <div class="dgrid"><section><h2 class="sec">Kepatuhan hari ini</h2><div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>Security level</th><th>${SLOTS.pagi.label}</th><th>${SLOTS.malam.label}</th><th>Aktivitas berjalan</th><th>Temuan</th></tr></thead><tbody>${rows.map(x => {
       const nf = fs.filter(f => f.kid === x.k.id).length;
-      return `<tr><td><b>${esc(x.k.nama)}</b><small>${esc(x.k.jenis)}</small></td><td data-l="Security level">${x.sec ? `${secPill(x.sec.l)}${x.sec.at ? `<small>per ${hm(x.sec.at)} ∙ ${tgl(x.sec.at)}</small>` : ''}` : none}</td><td data-l="${SLOTS.pagi.label}">${pillSt(x.pagi)}</td><td data-l="${SLOTS.malam.label}">${pillSt(x.malam)}</td><td data-l="Aktivitas">${x.run.length ? x.run.map(r => `${esc(r.nama)} <small>sejak ${hm(r.at)}</small>`).join('') : none}</td><td data-l="Temuan">${nf ? `<span class="pill bad">${nf} terbuka</span>` : none}</td></tr>`;
+      return `<tr><td><a class="tk" href="#/armada/${esc(x.k.id)}"><b>${esc(x.k.nama)}</b></a><small>${esc(x.k.jenis)}</small></td><td data-l="Security level">${x.sec ? `${secPill(x.sec.l)}${x.sec.at ? `<small>per ${hm(x.sec.at)} ∙ ${tgl(x.sec.at)}</small>` : ''}` : none}</td><td data-l="${SLOTS.pagi.label}">${pillSt(x.pagi)}</td><td data-l="${SLOTS.malam.label}">${pillSt(x.malam)}</td><td data-l="Aktivitas">${x.run.length ? x.run.map(r => `${esc(r.nama)} <small>sejak ${hm(r.at)}</small>`).join('') : none}</td><td data-l="Temuan">${nf ? `<span class="pill bad">${nf} terbuka</span>` : none}</td></tr>`;
     }).join('')}</tbody></table></div></section>
 <aside><h2 class="sec">Temuan terbuka</h2>${fs.length ? fs.map(fcard).join('') : '<p class="empty">Tidak ada temuan terbuka.</p>'}</aside></div>
 ${CLOUD ? '' : '<p class="note">Prototipe: kapal yang belum punya laporan dari perangkat ini memakai data contoh supaya dashboard terlihat terisi.</p>'}`,
@@ -1294,6 +1358,27 @@ ${SUPNAV.map(([k, l, i]) => `<button type="button" class="mi" data-act="supGo" d
 <button type="button" class="mi danger" data-act="supOutM">${ic('logout')}Keluar dari dashboard</button></div>
 <button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
   m.showModal();
+}
+
+/* ---------- Tampilan: detail kapal dari dashboard (supervisor, hanya lihat) ---------- */
+// Kartu kapal di dashboard membuka #/armada/<kapal>[/aktivitas|dokumen|riwayat|detail/<laporan>]: tampilan yang sama
+// dengan HP petugas kapal itu (beranda, aktivitas, dokumen, riwayat, detail laporan), tanpa formulir dan tombol isi/kirim.
+const ARMADA_TAB = ['home', 'aktivitas', 'dokumen', 'riwayat'];
+function vArmada(kid, tab, id) {
+  const k = KAPAL.find(x => x.id === kid);
+  if (!k) return { back: '#/dashboard', title: 'Kapal tidak ditemukan', nav: false, ro: true, body: `<div class="emptyst">${ic('anchor', 32)}<b>Kapal tidak ditemukan</b><p>Kapal ini mungkin sudah dihapus dari Data kapal.</p><a class="btn primary" href="#/dashboard">Ke dashboard</a></div>` };
+  const c = ctxLihat(k), sub = `${k.nama} ∙ hanya lihat`;
+  const v = (t, o) => ({ ro: true, back: '#/dashboard', right: `<span class="rotag" title="Supervisor hanya bisa melihat, tidak bisa mengisi atau mengubah laporan">${ic('eye', 16)}<span>Hanya lihat</span></span>`, tabs: { base: c.base, cur: t }, ...o });
+  if (tab === 'detail') {
+    const r = c.reps.find(x => x.id === id);
+    if (r) return v('riwayat', { back: `${c.base}/riwayat`, title: titleOf(r), sub, body: detailBody(r, true) });
+    tab = 'riwayat';
+  }
+  if (!ARMADA_TAB.includes(tab)) tab = 'home';
+  if (tab === 'aktivitas') return v(tab, { title: 'Aktivitas', sub, body: aktivitasBody(c) });
+  if (tab === 'dokumen') return v(tab, { title: 'Dokumen', sub, body: dokumenBody(c) });
+  if (tab === 'riwayat') return v(tab, { title: 'Riwayat', sub: `${k.nama} ∙ semua petugas`, body: riwayatBody(c) });
+  return v('home', { title: k.nama, sub: `Hanya lihat ∙ ${k.jenis}`, body: beranda(c) });
 }
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
@@ -1791,25 +1876,26 @@ async function cekNrpServer(p) {
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'Aktivitas', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
 const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vMulai, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail };
-const SUP = { dashboard: vDashboard, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint };
+const SUP = { dashboard: vDashboard, armada: vArmada, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
 function top(v) {
-  const dark = document.documentElement.dataset.theme === 'dark', full = me && !v.wide;
+  const dark = document.documentElement.dataset.theme === 'dark', full = me && !v.wide && !v.ro;
   return `<header class="top"><img class="hlogo" src="logo.svg" alt="SmartPatrol OPR" width="36" height="36">${v.back ? `<a class="ib" href="${v.back}" aria-label="Kembali">${ic('back', 22)}</a>` : ''}<div class="tt">${v.title ? `<b>${esc(v.title)}</b>` : ''}${v.sub ? `<small>${esc(v.sub)}</small>` : ''}</div>${full ? `<span id="sync" class="sync">${syncBadge()}</span>` : ''}<button type="button" class="ib" data-act="theme" aria-label="${dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'}">${ic(dark ? 'sun' : 'moon')}</button>${v.right || (full ? `<button type="button" class="ib" data-act="menu" aria-label="Menu">${ic('dots')}</button>` : '')}</header>`;
 }
 function render() {
   const { r, a } = route();
   // Kapal petugas bisa saja dihapus supervisor: hitung ulang penugasannya, atau kembali ke pilih nama.
   if (me && !kapal()) { me = asMe(me); if (!me.kapal) { me = null; F = null; } }
-  const v = SUP[r] ? (supOk() ? SUP[r]() : vSupLogin()) : !me ? vPilih() : (VIEWS[r] || vHome)(...a);
+  const v = SUP[r] ? (supOk() ? SUP[r](...a) : vSupLogin()) : !me ? vPilih() : (VIEWS[r] || vHome)(...a);
   const act = document.activeElement, aid = act && act !== document.body ? act.id : '', caret = act?.selectionStart;
   document.body.classList.toggle('wide', !!v.wide);
   const tab = { mulai: 'aktivitas', selesai: 'aktivitas', sounding: 'dokumen', lop: 'dokumen', doklain: 'dokumen', rutin: 'home', lihat: 'home', detail: 'riwayat' }[r] || r || 'home';
   // Menu bawah tetap tampil di semua halaman petugas; tombol aksi (Kirim/Simpan) duduk tepat di atasnya.
-  const showNav = !!me && !SUP[r] && !v.wide;
-  const nav = showNav ? `<nav class="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}"${tab === k ? ' aria-current="page"' : ''}>${ic(i, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
+  // Supervisor yang membuka kapal dari dashboard (v.tabs) mendapat menu bawah yang sama, menuju tampilan hanya-lihat.
+  const tabs = v.tabs, showNav = !!tabs || (!!me && !SUP[r] && !v.wide);
+  const nav = showNav ? `<nav class="nav" aria-label="${tabs ? 'Menu kapal (hanya lihat)' : 'Menu petugas'}">${NAV.map(([k, l, i]) => `<a href="${tabs ? (k === 'home' ? tabs.base : `${tabs.base}/${k}`) : `#/${k}`}"${(tabs ? tabs.cur : tab) === k ? ' aria-current="page"' : ''}>${ic(i, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   document.body.classList.toggle('hasnav', showNav);
   document.body.classList.toggle('hasbar', !!v.bar);
   app.innerHTML = `${v.top ?? top(v)}<main id="main" class="${v.cls || ''}">${v.body}</main>${v.bar ? `<div class="bar">${v.bar}</div>` : ''}${nav}`;
@@ -1875,6 +1961,7 @@ const ACT = {
   },
   prev: () => { F.err = null; F.step = Math.max(0, F.step - 1); saveDraft(); render(); scrollTo(0, 0); },
   pickShift: el => { homeShift = el.dataset.k; render(); },
+  lihatShift: el => { lihatShift = { kid: route().a[0], key: el.dataset.k }; render(); },
   // Penugasan petugas
   pgMonth: el => { pgM = geserBulan(pgM || bulanKey(), +el.dataset.n); pgErr = ''; render(); },
   pgClear: () => {
@@ -2020,11 +2107,11 @@ window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').cl
 window.addEventListener('online', () => { updSync(); sync(); if (CLOUD) segarkan(); });
 window.addEventListener('offline', updSync);
 // Segarkan jam/status tiap menit; halaman password tidak ikut (agar ketikan tidak terhapus).
-setInterval(() => { const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (r === 'dashboard' && supOk())) render(); }, 60000);
+setInterval(() => { const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (['dashboard', 'armada'].includes(r) && supOk())) render(); }, 60000);
 setInterval(locate, 180000);
 // Mode server: ambil data terbaru (supervisor tiap menit, HP petugas tiap 5 menit) dan kirim yang tertunda.
 // Halaman berisi formulir tidak dirender ulang supaya isian tidak hilang.
-const bolehRender = () => !$('#menu').open && (['home', 'riwayat', 'aktivitas', 'dokumen', 'dashboard', 'penugasan', 'kapal', 'petugas', 'checkpoint'].includes(route().r) || (!me && !pickId && ['pilih', ''].includes(route().r)));
+const bolehRender = () => !$('#menu').open && (['home', 'riwayat', 'aktivitas', 'dokumen', 'dashboard', 'armada', 'penugasan', 'kapal', 'petugas', 'checkpoint'].includes(route().r) || (!me && !pickId && ['pilih', ''].includes(route().r)));
 let segarKe = 0, awanErr = '';
 async function segarkan() {
   if (!CLOUD || !navigator.onLine) return;
