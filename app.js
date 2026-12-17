@@ -1396,7 +1396,9 @@ const tglLap = r => (r.type === 'rutin' ? r.data.tanggal : ymd(new Date(r.create
 const JENIS_LAP = [['rutin', 'Patroli rutin'], ['aktivitas', 'Aktivitas'], ['sounding', 'Sounding'], ['lop', 'Letter of Protest'], ['dokumen', 'Dokumen lain']];
 const STATUS_LAP = [['', 'Semua status'], ['temuan', 'Ada temuan'], ['terlambat', 'Patroli terlambat'], ['tidak', 'Patroli tidak lengkap']];
 const LP_PRESET = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan ini'], ['semua', 'Semua']];
-let lapF = null, lapN = 14;
+let lapF = null, lapHal = 1; // lapHal = halaman daftar (10 tanggal per halaman)
+const LP_PER = 10;
+const lapTutup = new Set(); // tanggal yang dilipat (collapse) di daftar
 const lapFilter = () => (lapF ??= { dari: geserHari(ymd(new Date()), -6), sampai: ymd(new Date()), kapal: '', jenis: '', status: '', q: '', preset: '7' });
 // Kapal yang sudah dihapus tetap bisa dilihat laporannya.
 const kapalLap = kid => KAPAL.find(k => k.id === kid) || { id: kid, nama: 'Kapal dihapus', jenis: '' };
@@ -1484,13 +1486,25 @@ function vLaporan(tanggal, kid, sub, id) {
     return `<section class="lp-k"><a class="lp-kh" href="${href}" title="Lihat detail ${esc(x.k.nama)} pada ${esc(tgl(fromYmd(d)))}"><span class="ri">${ic('anchor')}</span><span class="rt"><b>${esc(x.k.nama)}</b><small>${x.k.jenis ? `${esc(x.k.jenis)} ∙ ` : ''}${x.reps.length} laporan</small></span><span class="pills">${pill(x.s1, SLOTS.pagi.label)}${pill(x.s2, SLOTS.malam.label)}${x.tem ? `<span class="pill bad">${x.tem} temuan</span>` : ''}</span>${ic('chev', 18)}</a>
 ${x.reps.length ? `<div class="lp-r">${x.reps.map(r => itemRow(r, `${href}/detail/`)).join('')}</div>` : ''}</section>`;
   };
-  const tampil = g.slice(0, lapN);
+  // Paginasi: 10 tanggal per halaman. Tiap tanggal bisa dilipat/dibuka.
+  const nHal = Math.max(1, Math.ceil(g.length / LP_PER));
+  if (lapHal > nHal) lapHal = nHal;
+  const tampil = g.slice((lapHal - 1) * LP_PER, lapHal * LP_PER);
+  const dateG = x => {
+    const tutup = lapTutup.has(x.day), lbl = dayLabel(fromYmd(x.day));
+    return `<section class="lp-g${tutup ? ' tutup' : ''}"><h2 class="sec"><button type="button" class="lp-tg" id="lpt-${x.day}" data-act="lpTog" data-d="${x.day}" aria-expanded="${!tutup}" aria-controls="lpd-${x.day}">${ic('chevd', 20)}<span>${esc(lbl)}${['Hari ini', 'Kemarin'].includes(lbl) ? ` <small>${esc(tglPanjang(fromYmd(x.day)))}</small>` : ''}</span></button></h2>
+<p class="lp-gs"><span><b>${x.n}</b> laporan</span><span><b>${x.ships.length}</b> kapal</span>${x.tem ? `<span class="tbad"><b>${x.tem}</b> temuan</span>` : ''}${x.miss ? `<span><b>${x.miss}</b> kapal patroli tidak lengkap</span>` : ''}</p>
+<div class="lp-ks" id="lpd-${x.day}"${tutup ? ' hidden' : ''}>${tutup ? '' : x.ships.map(sh => shipG(x.day, sh)).join('')}</div></section>`;
+  };
+  // Nomor halaman: 1 … (sekitar halaman ini) … terakhir.
+  const halNo = [...new Set([1, lapHal - 1, lapHal, lapHal + 1, nHal])].filter(n => n >= 1 && n <= nHal).sort((a, b) => a - b);
+  const halBtn = n => `<button type="button" class="lp-pn" data-act="lpHal" data-n="${n}"${n === lapHal ? ' aria-current="page"' : ''} aria-label="Halaman ${n}">${n}</button>`;
+  const pager = pos => (nHal < 2 ? '' : `<nav class="lp-pg ${pos}" aria-label="Halaman daftar tanggal"><button type="button" class="btn sm ghost" data-act="lpHal" data-n="${lapHal - 1}"${lapHal > 1 ? '' : ' disabled'}>${ic('back', 18)}<span>Sebelumnya</span></button><span class="lp-pns">${halNo.map((n, i) => (i && n - halNo[i - 1] > 1 ? '<span class="lp-el" aria-hidden="true">…</span>' : '') + halBtn(n)).join('')}</span><button type="button" class="btn sm ghost" data-act="lpHal" data-n="${lapHal + 1}"${lapHal < nHal ? '' : ' disabled'}><span>Berikutnya</span>${ic('chev', 18)}</button></nav>`);
+  const semuaTutup = tampil.every(x => lapTutup.has(x.day));
+  const bar = g.length ? `<div class="lp-lh"><p>Tanggal <b>${(lapHal - 1) * LP_PER + 1}–${(lapHal - 1) * LP_PER + tampil.length}</b> dari <b>${g.length}</b>${nHal > 1 ? ` ∙ halaman ${lapHal} dari ${nHal}` : ''}</p><button type="button" class="btn sm ghost" data-act="lpTogAll" data-v="${semuaTutup ? 'buka' : 'tutup'}">${ic(semuaTutup ? 'chevd' : 'updown', 18)} ${semuaTutup ? 'Buka semua' : 'Tutup semua'}</button></div>` : '';
   const isi = arsip.muat && !g.length ? `<div class="emptyst">${ic('refresh', 32)}<b>Memuat laporan…</b><p>Mengambil laporan ${esc(tgl(fromYmd(f.dari)))} sampai ${esc(tgl(fromYmd(f.sampai)))} dari server.</p></div>`
     : !g.length ? `<div class="emptyst">${ic('doc', 32)}<b>Tidak ada laporan</b><p>Tidak ada laporan yang cocok dengan saringan ini. Coba perlebar rentang tanggal atau hapus saringan.</p><button type="button" class="btn ghost" data-act="lpReset">Hapus saringan</button></div>`
-    : tampil.map(x => `<section class="lp-g"><h2 class="sec">${esc(dayLabel(fromYmd(x.day)))}${['Hari ini', 'Kemarin'].includes(dayLabel(fromYmd(x.day))) ? ` <small>${esc(tglPanjang(fromYmd(x.day)))}</small>` : ''}</h2>
-<p class="lp-gs"><span><b>${x.n}</b> laporan</span><span><b>${x.ships.length}</b> kapal</span>${x.tem ? `<span class="tbad"><b>${x.tem}</b> temuan</span>` : ''}${x.miss ? `<span><b>${x.miss}</b> kapal patroli tidak lengkap</span>` : ''}</p>
-<div class="lp-ks">${x.ships.map(s => shipG(x.day, s)).join('')}</div></section>`).join('')
-      + (g.length > lapN ? `<button type="button" class="btn ghost lp-more" data-act="lpMore">Tampilkan ${Math.min(14, g.length - lapN)} tanggal berikutnya <small class="muted">(${g.length - lapN} lagi)</small></button>` : '');
+    : bar + tampil.map(dateG).join('') + pager('bawah');
   return {
     wide: true, cls: 'dash pg', title: 'Laporan', sub: 'Supervisor', right: supRight('laporan'),
     body: `<section class="pg-h"><div><p class="eyebrow">${ic('doc', 16)} Semua tanggal</p><h1>Laporan</h1><p>Semua laporan kapal per tanggal. Klik kapal untuk melihat detailnya pada tanggal itu, atau klik laporan untuk membuka isinya.</p></div></section>
@@ -1505,7 +1519,7 @@ ${lpSel('lpStatus', STATUS_LAP, f.status, 'Status')}
 <label class="lp-fl"><span>Cari</span><span class="pg-q">${ic('search', 18)}<input id="lpQ" type="search" placeholder="Petugas, kapal, atau judul" value="${esc(f.q)}" autocomplete="off"></span></label>
 </div></form>
 <div class="pg-bar"><p><span><b>${reps.length}</b> laporan</span><span><b>${nP}</b> patroli</span><span><b>${nT}</b> temuan</span><span><b>${nL}</b> LoP</span><span><b>${g.length}</b> tanggal</span></p>
-<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button></div></div>
+<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
 ${arsip.err ? `<p class="callout bad lp-err" role="alert">${esc(arsip.err)} <button type="button" class="btn sm ghost" data-act="lpRetry">Coba lagi</button></p>` : arsip.muat && g.length ? `<p class="pg-note">${ic('refresh', 15)} Memuat laporan dari server…</p>` : ''}
 <div class="lp-body">${isi}</div>
 ${CLOUD ? '' : '<p class="note">Prototipe: halaman ini hanya berisi laporan yang tersimpan di perangkat ini (tanpa data contoh dashboard).</p>'}`,
@@ -1540,6 +1554,124 @@ function unduhCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `laporan-smartpatrol_${f.dari}_${f.sampai}.csv`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast(`${rows.length - 1} laporan diunduh`);
+}
+// PDF laporan untuk rentang tanggal yang dipilih (semua halaman, mengikuti saringan yang aktif).
+// jsPDF + AutoTable (vendor/, MIT) baru dimuat saat tombol ditekan, jadi HP petugas tidak ikut mengunduhnya.
+let pdfLib = null;
+const muatSkrip = src => new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error(`Pustaka PDF tidak bisa dimuat (${src}). Periksa sinyal lalu coba lagi.`)); document.head.append(sc); });
+const muatPdf = () => (pdfLib ??= muatSkrip('vendor/jspdf.umd.min.js').then(() => muatSkrip('vendor/jspdf.plugin.autotable.min.js'))
+  .then(() => ({ jsPDF: window.jspdf.jsPDF, autoTable: window.autoTable }))
+  .catch(e => { pdfLib = null; throw e; }));
+// Font bawaan PDF hanya mengenal huruf Latin dasar: ganti tanda yang tidak dikenal.
+const pdfT = v => String(v ?? '').replace(/∙/g, '·').replace(/→/g, '->').replace(/[≤]/g, '<=').replace(/[^\x09\x0a\x20-\x7e\xa0-\xff–—‘’“”…•]/g, '');
+// Keterangan singkat satu laporan untuk kolom PDF.
+function ketLap(r) {
+  const d = r.data || {}, out = [];
+  if (r.type === 'rutin') {
+    const h = d.header || {};
+    out.push([h.kondisi, h.lokasi, h.seclevel ? `Security Level ${h.seclevel}` : ''].filter(Boolean).join(', '));
+    (d.titik || []).forEach(t => temuanTitik(t).forEach(x => out.push(`TEMUAN ${t.nama}${x.butir && !x.lama ? ` (${x.butir})` : ''}: ${x.apa || x.uraian || '-'}`)));
+    if (d.terlambat) out.push('Terlambat');
+  } else if (r.type === 'aktivitas') {
+    const m = d.mulai || {}, x = d.selesai;
+    out.push(`${m.lokasi || ''}${m.at ? ` · mulai ${hm(m.at)}` : ''}${x ? ` · selesai ${tgl(x.at)} ${hm(x.at)}` : ' · masih berjalan'}`);
+    if (x?.kejadian === 'ya') out.push(`KEJADIAN: ${x.tm?.apa || x.uraian || '-'}`);
+  } else if (r.type === 'sounding') out.push(`Tahap ${d.tahap || '-'}${d.rows?.length ? ` · ${d.rows.length} titik` : ''}`);
+  else if (r.type === 'lop') out.push(`${d.oleh || ''} -> ${d.ke || ''}: ${d.perihal || ''}${d.status ? ` (${d.status})` : ''}`);
+  else if (r.type === 'dokumen') out.push(`${d.jenis || ''}${d.no ? ` ${d.no}` : ''}${d.ket ? `: ${d.ket}` : ''}`);
+  return out.filter(Boolean).join('\n');
+}
+async function unduhPdf(btn) {
+  const f = lapFilter(), hariIni = ymd(new Date()), sampai = f.sampai > hariIni ? hariIni : f.sampai;
+  const label = btn?.innerHTML; if (btn) { btn.disabled = true; btn.textContent = 'Menyiapkan PDF…'; }
+  try {
+    // Mode server: pastikan laporan seluruh rentang sudah termuat.
+    pastikanArsip(f.dari, sampai); if (arsip.muat) await arsip.muat;
+    if (arsip.err) throw new Error(arsip.err);
+    const { jsPDF, autoTable } = await muatPdf(), now = new Date(), g = grupLaporan(f, now);
+    const reps = g.flatMap(x => x.ships.flatMap(s => s.reps));
+    if (!reps.length && !g.length) { toast('Tidak ada laporan di rentang ini.'); return; }
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+    const NAVY = [11, 31, 75], MUTED = [78, 92, 116], OK = [10, 127, 90], BAD = [232, 64, 28], WARN = [184, 90, 0];
+    const periode = f.dari === sampai ? tglPanjang(fromYmd(f.dari)) : `${tglPanjang(fromYmd(f.dari))} – ${tglPanjang(fromYmd(sampai))}`;
+    const saring = [f.kapal && `Kapal: ${shipName(f.kapal) || f.kapal}`, f.jenis && `Jenis: ${JENIS_LAP.find(j => j[0] === f.jenis)?.[1]}`, f.status && `Status: ${STATUS_LAP.find(j => j[0] === f.status)?.[1]}`, f.q.trim() && `Cari: "${f.q.trim()}"`].filter(Boolean).join(' · ');
+    // Kop halaman pertama
+    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 30, 'F');
+    doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR · LAPORAN SUPERVISOR', M, 10);
+    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.text('Laporan Pengamanan Kapal', M, 19);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(200, 214, 240); doc.text(pdfT(`Periode: ${periode}`), M, 25.5);
+    doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 25.5, { align: 'right' });
+    let y = 37;
+    doc.setTextColor(...MUTED); doc.setFontSize(9.5);
+    doc.text(pdfT(saring ? `Saringan: ${saring}` : 'Saringan: semua kapal, semua jenis laporan'), M, y); y += 4;
+    // Ringkasan
+    const nP = reps.filter(r => r.type === 'rutin').length, nT = reps.reduce((a, r) => a + temuanOf(r), 0), nL = reps.filter(r => r.type === 'lop').length, nTl = reps.filter(r => r.type === 'rutin' && r.data.terlambat).length;
+    const nMiss = g.reduce((a, x) => a + x.miss, 0);
+    autoTable(doc, {
+      startY: y, margin: { left: M, right: M }, theme: 'grid',
+      head: [['Laporan', 'Patroli rutin', 'Patroli terlambat', 'Temuan', 'Letter of Protest', 'Tanggal', 'Kapal-hari patroli tidak lengkap']],
+      body: [[reps.length, nP, nTl, nT, nL, g.length, nMiss]],
+      styles: { fontSize: 10, halign: 'center', cellPadding: 2.2, lineColor: [214, 220, 230] },
+      headStyles: { fillColor: [242, 244, 248], textColor: MUTED, fontStyle: 'bold', fontSize: 8.5 },
+      bodyStyles: { fontStyle: 'bold', fontSize: 13, textColor: NAVY },
+      didParseCell: d => { if (d.section === 'body' && [3, 6].includes(d.column.index) && +d.cell.raw > 0) d.cell.styles.textColor = BAD; },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+    const stWarna = x => (x.cls === 'ok' ? OK : x.cls === 'bad' ? BAD : x.cls === 'warn' ? WARN : MUTED);
+    for (const x of g) {
+      if (y > H - 55) { doc.addPage(); y = 16; } // judul tanggal tidak boleh tertinggal sendirian di bawah halaman
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...NAVY);
+      doc.text(pdfT(tglPanjang(fromYmd(x.day))), M, y);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
+      doc.text(pdfT(`${x.n} laporan · ${x.ships.length} kapal${x.tem ? ` · ${x.tem} temuan` : ''}${x.miss ? ` · ${x.miss} kapal patroli tidak lengkap` : ''}`), W - M, y, { align: 'right' });
+      const body = [];
+      x.ships.forEach(sh => {
+        const n = Math.max(1, sh.reps.length);
+        const kapalC = { content: pdfT(`${sh.k.nama}${sh.k.jenis ? `\n${sh.k.jenis}` : ''}`), rowSpan: n, styles: { fontStyle: 'bold' } };
+        const s1 = { content: pdfT(sh.s1.t), rowSpan: n, styles: { textColor: stWarna(sh.s1), fontStyle: 'bold' } };
+        const s2 = { content: pdfT(sh.s2.t), rowSpan: n, styles: { textColor: stWarna(sh.s2), fontStyle: 'bold' } };
+        if (!sh.reps.length) return body.push([kapalC, s1, s2, { content: 'Tidak ada laporan', colSpan: 4, styles: { textColor: MUTED, fontStyle: 'italic' } }]);
+        sh.reps.forEach((r, i) => body.push([...(i ? [] : [kapalC, s1, s2]), hm(r.createdAt), pdfT(titleOf(r)), pdfT(r.petugasNama), { content: pdfT(ketLap(r)), styles: temuanOf(r) ? { textColor: BAD } : {} }]));
+      });
+      autoTable(doc, {
+        startY: y + 3, margin: { left: M, right: M, top: 18, bottom: 14 }, theme: 'grid',
+        // Tabel yang berlanjut ke halaman berikutnya: tulis lagi tanggalnya di atas.
+        didDrawPage: d => { if (d.pageNumber > 1) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...NAVY); doc.text(pdfT(`${tglPanjang(fromYmd(x.day))} (lanjutan)`), M, 13); } },
+        head: [['Kapal', SLOTS.pagi.label, SLOTS.malam.label, 'Jam', 'Laporan', 'Petugas', 'Keterangan']],
+        body, rowPageBreak: 'avoid',
+        styles: { fontSize: 8.5, cellPadding: 1.8, valign: 'top', lineColor: [214, 220, 230], textColor: [10, 22, 48], overflow: 'linebreak' },
+        headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' },
+        columnStyles: { 0: { cellWidth: 38 }, 1: { cellWidth: 28 }, 2: { cellWidth: 28 }, 3: { cellWidth: 13 }, 4: { cellWidth: 42 }, 5: { cellWidth: 42 }, 6: { cellWidth: 'auto' } },
+      });
+      y = doc.lastAutoTable.finalY + 4;
+      // Kapal yang patrolinya tidak lengkap di tanggal ini (selain yang sudah tampil di tabel).
+      if (x.miss && !f.jenis && !['temuan', 'terlambat'].includes(f.status) && !f.q.trim()) {
+        const tampil = new Set(x.ships.map(sh => sh.k.id)), now2 = new Date();
+        const lain = KAPAL.filter(k => !tampil.has(k.id) && (!f.kapal || k.id === f.kapal)).map(k => {
+          const all = R.filter(r => r.kapalId === k.id && tglLap(r) === x.day), m = ['pagi', 'malam'].filter(key => shiftLap(all, x.day, key, now2).miss);
+          return m.length ? `${k.nama} (${m.map(key => SLOTS[key].label).join(', ')})` : '';
+        }).filter(Boolean);
+        if (lain.length) {
+          doc.setFontSize(8.5); doc.setTextColor(...BAD);
+          const baris = doc.splitTextToSize(pdfT(`Tidak lapor patroli: ${lain.join(', ')}`), W - 2 * M);
+          if (y + baris.length * 4 > H - 14) { doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...NAVY); doc.text(pdfT(`${tglPanjang(fromYmd(x.day))} (lanjutan)`), M, 13); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...BAD); y = 16; }
+          doc.text(baris, M, y + 3); y += baris.length * 3.8 + 3;
+        }
+      }
+      y += 6;
+    }
+    // Kaki halaman: nomor halaman
+    const total = doc.getNumberOfPages();
+    for (let i = 1; i <= total; i++) {
+      doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+      doc.text(pdfT(`SmartPatrol OPR · Laporan ${f.dari === sampai ? tgl(fromYmd(f.dari)) : `${tgl(fromYmd(f.dari))} – ${tgl(fromYmd(sampai))}`}`), M, H - 6);
+      doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
+    }
+    doc.save(`laporan-smartpatrol_${f.dari}_${sampai}.pdf`);
+    toast(`PDF ${reps.length} laporan diunduh`);
+  } catch (e) {
+    console.warn('PDF gagal dibuat', e); toast(String(e?.message || e).slice(0, 160));
+  } finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } else if (route().r === 'laporan' && bolehRender()) render(); }
 }
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
@@ -2166,10 +2298,14 @@ const ACT = {
     if (p === 'semua') {
       try { f.dari = await awalLaporan(); } catch (e) { return toast(pesanAwan(e, 'Tanggal awal belum termuat')); }
     } else f.dari = { hari: t, 7: geserHari(t, -6), 30: geserHari(t, -29), bulan: t.slice(0, 8) + '01' }[p];
-    f.sampai = t; f.preset = p; lapN = 14; render();
+    f.sampai = t; f.preset = p; lapHal = 1; render();
   },
-  lpMore: () => { lapN += 14; render(); },
-  lpReset: () => { Object.assign(lapFilter(), { kapal: '', jenis: '', status: '', q: '' }); lapN = 14; render(); },
+  lpHal: el => { lapHal = Math.max(1, +el.dataset.n); render(); $('.lp-body')?.scrollIntoView({ block: 'start' }); },
+  lpTog: el => { const d = el.dataset.d; if (lapTutup.has(d)) lapTutup.delete(d); else lapTutup.add(d); render(); },
+  // Buka/tutup semua tanggal di halaman yang sedang tampil.
+  lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'tutup' ? lapTutup.add(b.dataset.d) : lapTutup.delete(b.dataset.d))); render(); },
+  lpPdf: el => unduhPdf(el),
+  lpReset: () => { Object.assign(lapFilter(), { kapal: '', jenis: '', status: '', q: '' }); lapHal = 1; render(); },
   lpRetry: () => { arsip.gagal = ''; arsip.err = ''; render(); },
   lpCsv: unduhCsv,
   kirimRutin, simpanMulai, simpanSelesai, simpanSounding, simpanLop, simpanDok,
@@ -2206,7 +2342,7 @@ document.addEventListener('input', e => {
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
   if (el.id === 'kpq') { kpQ = el.value; return render(); }
   if (el.id === 'ptq') { ptQ = el.value; return render(); }
-  if (el.id === 'lpQ') { lapFilter().q = el.value; lapN = 14; return render(); }
+  if (el.id === 'lpQ') { lapFilter().q = el.value; lapHal = 1; return render(); }
   if (el.id === 'q') { Q = el.value; if (pickId && namaP(PETUGAS.find(p => p.id === pickId)) !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
 });
@@ -2247,7 +2383,7 @@ document.addEventListener('change', e => {
   const k = LP_FIELD[e.target.id]; if (!k) return;
   const f = lapFilter(), v = e.target.value;
   if ((k === 'dari' || k === 'sampai') && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return; // tanggal belum lengkap diketik
-  f[k] = v; if (k === 'dari' || k === 'sampai') f.preset = ''; lapN = 14; render();
+  f[k] = v; if (k === 'dari' || k === 'sampai') f.preset = ''; lapHal = 1; render();
 });
 document.addEventListener('change', e => {
   if (!e.target.hasAttribute?.('data-re') || !F) return;
