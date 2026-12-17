@@ -57,6 +57,15 @@ body.wide #app{max-width:none}
 .dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;flex:none;box-shadow:0 0 0 3px rgba(61,220,151,.18)}
 .dot.off{background:#ff6a45;box-shadow:0 0 0 3px rgba(255,106,69,.2)}
 .dot.wait{background:#ffb347;box-shadow:0 0 0 3px rgba(255,179,71,.2)}
+.sync-nrp{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:#ff6a45;color:#fff;font:700 14px/1 var(--font);white-space:nowrap}
+/* Sesi login terputus: banner di Beranda sampai petugas mengisi NRP lagi */
+.putus{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:16px 0 0;padding:12px 14px;border-radius:var(--r);background:var(--badsoft);color:var(--ink);border:2px solid var(--bad)}
+.putus-i{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--bad);color:#fff}
+.putus-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.putus-t b{font:800 19px/1.15 var(--head);color:var(--bad)}
+.putus-t small{font-size:14px;line-height:1.35}
+.btn.putus-b{background:var(--bad);color:#fff;border-color:var(--bad)}
+@media(max-width:480px){.putus>.btn{width:100%}}
 @media(max-width:420px){.sync .quiet{display:none}}
 
 main{flex:1;padding:16px 16px 116px}
