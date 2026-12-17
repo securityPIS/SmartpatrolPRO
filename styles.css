@@ -842,3 +842,6 @@ a.rs:active{transform:scale(.98)}
 .lp-dur:not([open]) summary::before{content:'▸'}
 .lp-dur td small{display:block;color:var(--muted);font-size:12.5px}
 .lp-rata td{background:var(--surface2)}
+/* Ringkasan laporan lain di beranda: 4 kotak (sounding, LoP, dokumen, temuan) */
+.sumgrid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:520px){.sumgrid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}}

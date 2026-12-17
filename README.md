@@ -75,18 +75,19 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Petugas yang off duty bulan berjalan tidak bisa masuk. Petugas baru dari form supervisor masuk ke daftar off duty.
 - Mode server: penugasan tersimpan di Supabase dan HP petugas ikut berubah (dimuat ulang tiap 5 menit dan saat ada sinyal).
 
-## Kondisi kapal dan History aktivitas
+## Aktivitas kapal dan History aktivitas
 
-- Langkah **Kondisi** di patroli berisi pilihan kondisi kapal: **Berlayar**, **Labuh Jangkar**, **Loading**, **Discharge**, **Bunkering**. Kondisi yang sedang berlangsung sudah terpilih; bila tidak berubah, cukup lanjut.
-- Memilih kondisi lain memunculkan formulir yang sama dengan formulir aktivitas: **Selesai** untuk kondisi lama (mis. nomor segel sesudah, penghentian sementara, foto, kejadian 5W 1H) dan **Mulai** untuk kondisi baru (mis. posisi Sandar di dermaga / STS, jenis muatan, voyage, segel sebelum, foto). Saat laporan patroli dikirim, kondisi lama selesai dan kondisi baru mulai pada jam yang sama, jadi durasinya tercatat.
-- Sandar dan STS termasuk Loading/Discharge/Bunkering (isian Posisi kapal). Lepas sandar termasuk Berlayar. Kunjungan Tamu, Sandar, Lepas Sandar, STS, dan Lainnya tidak dicatat lagi; catatan lamanya tetap terbaca, dan aktivitas lama yang masih berjalan bisa diselesaikan dari History.
-- Butir patroli khusus sandar (gangway, tali tambat & rat guard) muncul saat kondisi Loading, Discharge, atau Bunkering.
-- **Ganti kondisi kapan saja**: kartu kondisi di Beranda menampilkan kondisi sekarang, lamanya, dan petugas yang mencatat pergantian ke kondisi itu, dengan tombol **Ganti kondisi**. Catat pergantian saat terjadi, tidak perlu menunggu patroli. Setelah Loading/Discharge/Bunkering, pilihan bawaannya Berlayar. Operasi kapal berputar terus, jadi kapal selalu berada di salah satu dari 5 kondisi dan durasinya menyambung tanpa celah.
-- **Pengingat cek kondisi** (saat aplikasi dibuka): muncul bila kondisi belum dipastikan lebih dari 2 jam, bila HP bergerak ≥5 knot padahal kondisi bukan Berlayar, bila HP diam >30 menit padahal Berlayar, dan setelah sounding tahap Sesudah diunggah saat Loading/Discharge. Pilihannya: Ya masih, Sudah berganti (catat sekarang), atau Nanti (15 menit). Mengirim patroli tanpa mengganti kondisi juga dihitung sebagai konfirmasi.
+- Aktivitas kapal: **Berlayar**, **Labuh Jangkar**, **Loading**, **Discharge**, **Bunkering**. Operasi kapal berputar terus, jadi kapal selalu berada di salah satu aktivitas ini dan durasinya menyambung tanpa celah.
+- **Kartu Aktivitas kapal di Beranda** menampilkan aktivitas sekarang, lamanya, dan petugas yang mencatat pergantiannya, dengan tombol **Ganti aktivitas**. Catat pergantian saat terjadi. Formulirnya: **Selesai** untuk aktivitas lama (mis. penghentian sementara, kejadian 5W 1H; nomor segel dan foto selesai Loading/Discharge opsional) dan **Mulai** untuk aktivitas baru (mis. posisi Sandar di dermaga / STS, jenis muatan, voyage, segel sebelum, foto), pada jam yang sama. Setelah Loading/Discharge/Bunkering, pilihan bawaannya Berlayar.
+- **Patroli** tidak lagi berisi isian aktivitas/kondisi kapal: langkah Kondisi hanya menampilkan aktivitas kapal dari Beranda (dan menyimpannya di laporan patroli), lalu security level, lokasi, dan cuaca.
+- Sandar dan STS termasuk Loading/Discharge/Bunkering (isian Posisi kapal). Lepas sandar termasuk Berlayar. Kunjungan Tamu, Sandar, Lepas Sandar, STS, dan Lainnya tidak dicatat lagi; catatan lamanya tetap terbaca, dan yang masih berjalan bisa diselesaikan dari History.
+- Butir patroli khusus sandar (gangway, tali tambat & rat guard) muncul saat aktivitas Loading, Discharge, atau Bunkering.
+- **Cek aktivitas kapal** (saat aplikasi dibuka), **hanya untuk Loading, Discharge, dan Bunkering**: muncul bila aktivitas belum dipastikan lebih dari 2 jam, bila HP bergerak ≥5 knot, dan setelah sounding tahap Sesudah diunggah saat Loading/Discharge. Pilihannya: Ya masih, Sudah berganti (catat sekarang), atau Nanti (15 menit).
 - **Dicatat terlambat**: jam pergantian yang diisi lebih dari 30 menit sebelum waktu mencatat wajib beralasan dan ditandai di History.
-- Batas durasi wajar: Berlayar 72 j, Labuh Jangkar 48 j, Loading 24 j, Discharge 24 j, Bunkering 8 j (`BATAS_JAM` di `app.js`). Interval konfirmasi petugas 2 jam (`KONF_JAM`), tanda di dashboard setelah 4 jam (`KONF_SUP`).
-- **Supervisor**: kolom Kondisi di dashboard (lama, tanda melebihi batas atau belum dicek) dan jumlah "kondisi perlu dicek"; tabel **Durasi kondisi** di halaman Laporan dan PDF (total & jumlah kali per kapal, rata-rata per kali); teks WhatsApp menyertakan jam dan durasi tiap kondisi.
-- Menu **History** (dulu Aktivitas) berisi kondisi sekarang, total durasi tiap kondisi 30 hari terakhir, dan timeline semua kondisi/aktivitas dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
+- Batas durasi wajar: Berlayar 72 j, Labuh Jangkar 48 j, Loading 24 j, Discharge 24 j, Bunkering 8 j (`BATAS_JAM` di `app.js`). Cek tiap 2 jam (`KONF_JAM`, aktivitas di `CEK_AKT`), tanda "belum dicek" di dashboard setelah 4 jam (`KONF_SUP`).
+- **Beranda**: ringkasan laporan lain hari ini berisi sounding, LoP, dokumen lain, dan temuan (tanpa daftar aktivitas).
+- **Supervisor**: kolom Aktivitas kapal di dashboard (lama, tanda melebihi batas atau belum dicek) dan jumlah "aktivitas perlu dicek"; tabel **Durasi aktivitas kapal** di halaman Laporan dan PDF (total & jumlah kali per kapal, rata-rata per kali); teks WhatsApp menyertakan jam dan durasi tiap aktivitas.
+- Menu **History** berisi aktivitas sekarang, total durasi tiap aktivitas 30 hari terakhir, dan timeline dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
 
 ## Laporan dan offline
 
