@@ -249,7 +249,7 @@ const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, pe
 
 let syncing = false;
 async function sync() {
-  if (!online() || syncing) return;
+  if (!online() || syncing || (CLOUD && sesiPutus)) return;
   const q = R.filter(r => r.sync === 'antri').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (!q.length) return;
   syncing = true; updSync();
@@ -265,14 +265,20 @@ async function sync() {
   }
   syncing = false; updSync();
   if (n) toast(n > 1 ? `${n} laporan terkirim` : 'Laporan terkirim');
-  if (gagal) { console.warn('Kirim laporan gagal', gagal); toast(pesanAwan(gagal, 'Laporan belum terkirim')); }
+  if (gagal) {
+    console.warn('Kirim laporan gagal', gagal);
+    // Ditolak aturan akses: periksa apakah sesi HP ini masih terhubung ke petugas (kalau tidak, minta NRP lagi).
+    if (CLOUD && ditolakAkses(gagal)) cekSesi().then(() => { if (!sesiPutus) toast(pesanAwan(gagal, 'Laporan belum terkirim')); }, () => toast(pesanAwan(gagal, 'Laporan belum terkirim')));
+    else toast(pesanAwan(gagal, 'Laporan belum terkirim'));
+  }
   if (n && ['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
 }
 
 /* ---------- Server (Supabase): kirim & ambil ---------- */
+const ditolakAkses = e => /row-level security|violates|42501|JWT|not authenticated|tanpa sesi/i.test(String(e?.message || e || '') + (e?.code || ''));
 const pesanAwan = (e, awal) => {
   const m = String(e?.message || e || '');
-  if (/row-level security|violates|42501|JWT|not authenticated|tanpa sesi/i.test(m + (e?.code || ''))) return `${awal}: sesi petugas berakhir. Ganti petugas lalu masuk lagi dengan NRP.`;
+  if (ditolakAkses(e)) return `${awal}: ${me && !SUP[route().r] ? 'sesi login terputus. Tekan "Perlu NRP" di atas lalu masukkan NRP Anda.' : 'akses ditolak server. Muat ulang halaman lalu masuk lagi.'}`;
   if (/fetch|network|Failed|timeout/i.test(m)) return `${awal}: sinyal terputus. Dicoba lagi otomatis.`;
   return `${awal}: ${m.slice(0, 120)}`;
 };
@@ -328,10 +334,30 @@ async function tarikLaporan(sb, hari) {
   for (const r of baru) await save(r);
   return baru.length;
 }
+// Sesi petugas = sesi anonim Supabase yang sudah dicocokkan dengan NRP (baris di tabel perangkat).
+// Kalau sesi tersimpan hilang (mis. perpanjangan token gagal saat sinyal putus), sesi anonim baru belum terhubung ke petugas:
+// server menolak semua kiriman. sesiPutus = true → antrean ditahan dan petugas diminta mengisi NRP lagi (lihat bukaSambung).
+let sesiPutus = false;
 async function sesiPetugas() {
   const { data } = await sbP.auth.getSession(); if (data.session) return data.session;
   const r = await sbP.auth.signInAnonymously(); if (r.error) throw r.error;
+  if (me) tandaiPutus(true); // sesi baru untuk petugas yang sudah masuk di HP ini: belum lolos cek NRP
   return r.data.session;
+}
+// Pastikan sesi HP ini masih terhubung ke petugas yang masuk (aturan akses: tiap sesi hanya membaca barisnya sendiri).
+async function cekSesi() {
+  if (!CLOUD || !me || !navigator.onLine) return;
+  await sesiPetugas();
+  const { data, error } = await sbP.from('perangkat').select('petugas_id').maybeSingle();
+  if (error) throw error;
+  tandaiPutus(data?.petugas_id !== me.id);
+}
+function tandaiPutus(v) {
+  const lama = sesiPutus; sesiPutus = v; updSync();
+  if (v === lama) return;
+  if (!v && $('#nrpS')) $('#menu').close(); // tersambung dari jalur lain: tutup lembar NRP yang masih terbuka
+  if (bolehRender()) render();
+  if (v) setTimeout(bukaSambung, 300); else sync();
 }
 // Data master: kapal, checkpoint, penugasan, petugas. Supervisor menerima data petugas lengkap; HP petugas hanya nama & pangkat.
 let BERJALAN = [];
@@ -409,6 +435,7 @@ function laporBerjalan(f) {
 function syncBadge() {
   const q = R.filter(r => r.sync === 'antri').length;
   if (!online()) return `<i class="dot off"></i>Offline${q ? ` ∙ ${q} antre` : ''}`;
+  if (CLOUD && sesiPutus && me) return `<button type="button" class="sync-nrp" data-act="sambung" aria-label="Sesi login terputus${q ? `, ${q} laporan belum terkirim` : ''}. Masukkan NRP">${ic('lock', 15)}Perlu NRP${q ? ` ∙ ${q}` : ''}</button>`;
   if (q) return `<i class="dot wait"></i>Mengirim ${q}`;
   return '<i class="dot"></i><span class="quiet">Online</span>';
 }
@@ -878,6 +905,7 @@ ${lain.length ? `<div class="list">${lain.slice(0, maks).map(r => itemRow(r, c.d
   const ptP = ro ? `<p><span class="wxl">${ic('users', 16)}${pt.length ? esc(pt.map(namaP).join(', ')) : `Belum ada petugas ${dm ? 'di bulan itu' : 'bulan ini'}`}</span></p>` : '';
   return `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${ptP}${lokP}${shipSVG(states, null, !ro && !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
 ${ro && !CLOUD && !reps.length && !c.tanggal ? `<p class="callout" style="margin-top:16px">Prototipe: belum ada laporan kapal ini di perangkat ini. Status kapal ini di dashboard memakai data contoh.</p>` : ''}
+${!ro && CLOUD && sesiPutus ? putusBanner() : ''}
 ${dm ? '' : kondisiKartu(reps, c) + sdgBadge(reps, c)}
 <div class="slots">${slotCard('pagi')}${slotCard('malam')}</div>
 ${cta}
@@ -2586,18 +2614,50 @@ async function cekNrpServer(p) {
   if (!normNrp(v)) { nrpErr = 'NRP belum diisi.'; return false; }
   if (!navigator.onLine) { nrpErr = 'Perlu sinyal untuk masuk. Coba lagi saat ada sinyal.'; return false; }
   const btn = $('[data-act=masuk]'); if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Memeriksa NRP…'; }
+  nrpErr = await nrpServer(p, v);
+  return !nrpErr;
+}
+// Cocokkan NRP di server dan hubungkan sesi HP ini ke petugas p. Hasil: '' bila berhasil, atau pesan kesalahan.
+async function nrpServer(p, v) {
   try {
     await sesiPetugas();
     const { data, error } = await sbP.rpc('masuk_petugas', { p_petugas: p.id, p_nrp: v });
     if (error) throw error;
-    if (data.ok) { nrpErr = ''; return true; }
-    nrpErr = data.alasan === 'terkunci' ? `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(data.detik / 60)} menit.`
+    if (data.ok) return '';
+    return data.alasan === 'terkunci' ? `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(data.detik / 60)} menit.`
       : data.alasan === 'tidak_ada' ? 'Nama ini sudah tidak terdaftar. Muat ulang halaman.'
       : `NRP tidak cocok dengan ${namaP(p)}.${data.sisa <= 5 ? ` Sisa ${data.sisa} percobaan.` : ''}`;
   } catch (e) {
-    nrpErr = /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Tidak bisa memeriksa NRP');
+    return /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Tidak bisa memeriksa NRP');
   }
-  return false;
+}
+// Sesi terputus (sesiPutus): petugas mengisi NRP lagi tanpa keluar, jadi laporan di antrean tidak hilang lalu langsung dikirim.
+let sambungErr = '';
+const putusTeks = () => { const q = R.filter(r => r.sync === 'antri').length; return q ? `${q} laporan belum terkirim dan tetap aman di HP ini.` : 'Laporan baru belum bisa dikirim.'; };
+const putusBanner = () => `<section class="putus"><span class="putus-i">${ic('lock', 20)}</span><div class="putus-t"><b>Sesi login terputus</b><small>${putusTeks()} Masukkan NRP Anda untuk menyambung lagi.</small></div><button type="button" class="btn sm putus-b" data-act="sambung">Masukkan NRP</button></section>`;
+function bukaSambung() {
+  const m = $('#menu');
+  if (!CLOUD || !sesiPutus || !me || m.open) return;
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Sesi login terputus</b><small>${esc(namaP(me))} ∙ ${esc(kapal()?.nama || '')}</small></div>
+<p class="callout bad">${ic('alert', 16)} Server tidak lagi mengenali HP ini. ${putusTeks()} Masukkan NRP Anda untuk menyambung lagi.</p>
+<label class="lbl" for="nrpS">NRP</label>
+<div class="pw-f">${ic('lock')}<input id="nrpS" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" inputmode="numeric" placeholder="Masukkan NRP Anda" aria-describedby="nrpS-h"${sambungErr ? ' aria-invalid="true"' : ''}><button type="button" class="caret" data-act="pwShow" aria-label="Tampilkan NRP">${ic('eye')}</button></div>
+${sambungErr ? `<p class="pw-err" id="nrpS-h" role="alert">${ic('alert', 16)}${esc(sambungErr)}</p>` : '<small class="note-s nrp-h" id="nrpS-h">Laporan di antrean tidak dihapus.</small>'}
+<button type="button" class="btn primary big" data-act="sambungKirim"><span>Sambungkan dan kirim</span>${ic('chev')}</button>
+<button type="button" class="btn ghost" style="width:100%;margin-top:8px" data-act="closeMenu">Nanti</button>`;
+  m.showModal();
+  if (!matchMedia('(pointer:coarse)').matches) $('#nrpS')?.focus();
+}
+async function sambungKirim() {
+  const v = $('#nrpS')?.value || '', btn = $('[data-act=sambungKirim]');
+  if (!normNrp(v)) { sambungErr = 'NRP belum diisi.'; $('#menu').close(); return bukaSambung(); }
+  if (!navigator.onLine) { sambungErr = 'Perlu sinyal untuk menyambung. Coba lagi saat ada sinyal.'; $('#menu').close(); return bukaSambung(); }
+  if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Memeriksa NRP…'; }
+  sambungErr = await nrpServer(me, v);
+  $('#menu').close();
+  if (sambungErr) return bukaSambung();
+  toast('HP tersambung lagi. Mengirim laporan…');
+  tandaiPutus(false);
 }
 
 /* ---------- Kerangka & router ---------- */
@@ -2632,7 +2692,7 @@ function render() {
 /* ---------- Umpan balik ---------- */
 let ttimer;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(ttimer); ttimer = setTimeout(() => t.classList.remove('show'), 3400); }
-function done(msg) { toast(msg || (online() ? 'Laporan tersimpan, sedang dikirim…' : 'Tersimpan di HP. Akan dikirim otomatis saat ada sinyal.')); sync(); }
+function done(msg) { toast(CLOUD && sesiPutus ? 'Tersimpan di HP. Laporan terkirim setelah NRP dimasukkan lagi (tombol Perlu NRP di atas).' : msg || (online() ? 'Laporan tersimpan, sedang dikirim…' : 'Tersimpan di HP. Akan dikirim otomatis saat ada sinyal.')); sync(); }
 function showErr(e) { F.err = e; render(); requestAnimationFrame(() => $('[role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
 function changed() { if (F) F.err = null; saveDraft(); render(); }
 
@@ -2651,18 +2711,20 @@ const ACT = {
   theme: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; LS.set('theme', t); document.documentElement.dataset.theme = t; $('meta[name=theme-color]').content = t === 'dark' ? '#0a1630' : '#0b1f4b'; render(); },
   menu: openMenu,
   closeMenu: () => $('#menu').close(),
+  sambung: () => { sambungErr = ''; bukaSambung(); },
+  sambungKirim,
   masuk: async () => {
     const p = asMe(PETUGAS.find(x => x.id === pickId)); if (!p) return;
     if (!p.kapal) return toast('Petugas ini off duty bulan ini.');
     if (!(CLOUD ? await cekNrpServer(p) : cekNrp(p))) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
-    me = p; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${namaP(me)}. Kapal: ${kapal().nama}`); setTimeout(() => cekKondisi(), 2500);
+    me = p; sesiPutus = false; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${namaP(me)}. Kapal: ${kapal().nama}`); setTimeout(() => cekKondisi(), 2500);
   },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
   ganti: () => {
     const q = R.filter(r => r.sync === 'antri').length;
     if (CLOUD && q) return toast(`Masih ada ${q} laporan yang belum terkirim. Tunggu sampai terkirim sebelum ganti petugas.`);
     if (CLOUD) sbP.rpc('keluar_petugas').then(() => {}, () => {});
-    $('#menu').close(); LS.del('petugas'); pickId = me?.id || null; Q = namaP(me); me = null; F = null; go('#/pilih'); },
+    $('#menu').close(); LS.del('petugas'); sesiPutus = false; pickId = me?.id || null; Q = namaP(me); me = null; F = null; go('#/pilih'); },
   supMenu,
   supGo: el => { $('#menu').close(); go(el.dataset.h); scrollTo(0, 0); },
   supOutM: () => { $('#menu').close(); ACT.supOut(); },
@@ -2674,7 +2736,7 @@ const ACT = {
   cpItemDel: el => ubahCp(v => v.items.splice(+el.dataset.i, 1)),
   cpItemMove: el => ubahCp(v => { const i = +el.dataset.i, j = i + +el.dataset.d; if (j >= 0 && j < v.items.length) [v.items[i], v.items[j]] = [v.items[j], v.items[i]]; }),
   supOut: () => { if (CLOUD) return keluarSupervisor(); sessionStorage.removeItem('sp.sup'); render(); toast('Keluar dari dashboard supervisor'); },
-  pwShow: el => { const i = el.parentElement.querySelector('input'), show = i.type === 'password', apa = i.id === 'nrp' ? 'NRP' : 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', `${show ? 'Sembunyikan' : 'Tampilkan'} ${apa}`); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
+  pwShow: el => { const i = el.parentElement.querySelector('input'), show = i.type === 'password', apa = i.id.startsWith('nrp') ? 'NRP' : 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', `${show ? 'Sembunyikan' : 'Tampilkan'} ${apa}`); el.innerHTML = ic(show ? 'eyeoff' : 'eye'); i.focus(); },
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
@@ -2825,6 +2887,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'nrp' && e.key === 'Enter') { e.preventDefault(); return ACT.masuk(); }
+  if (e.target.id === 'nrpS' && e.key === 'Enter') { e.preventDefault(); return sambungKirim(); }
   if (e.target.id !== 'q') return;
   const list = optList();
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2887,7 +2950,7 @@ window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').cl
 window.addEventListener('online', () => { updSync(); sync(); if (CLOUD) segarkan(); });
 window.addEventListener('offline', updSync);
 // Segarkan jam/status tiap menit; halaman password tidak ikut (agar ketikan tidak terhapus).
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => cekKondisi(), 600); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; setTimeout(() => cekKondisi(), 600); if (CLOUD && me) cekSesi().catch(() => {}); });
 setInterval(() => { cekKondisi(); const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (['dashboard', 'armada'].includes(r) && supOk()) || (r === 'laporan' && supOk() && bolehRender())) render(); }, 60000);
 setInterval(locate, 180000);
 // Mode server: ambil data terbaru (supervisor tiap menit, HP petugas tiap 5 menit) dan kirim yang tertunda.
@@ -2900,6 +2963,7 @@ async function segarkan() {
   try {
     if (supOk()) { await dorongAwan(); await tarikMaster(); await tarikLaporan(sbS, 7); }
     else { await tarikMaster(); if (me) await tarikLaporan(sbP, 3); }
+    if (me) await cekSesi();
     awanErr = ''; sync(); if (bolehRender()) render();
   } catch (e) {
     console.warn('Gagal mengambil data server', e);
