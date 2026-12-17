@@ -818,8 +818,7 @@ a.rs:active{transform:scale(.98)}
 .kd-ci .kd-dur{color:#fff;font-weight:800}
 .kd-k{display:inline-flex;align-items:center;gap:5px}
 .kd-card.warn .kd-k{color:#ffb347;font-weight:700}
-.kd-acts{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:480px){.kd-acts{width:100%}.kd-acts>*{flex:1}}
+@media(max-width:480px){.kd-card>.btn{width:100%}}
 .btn.onband{color:#fff;border-color:rgba(255,255,255,.45);background:transparent}
 .btn.onband2{background:#fff;color:var(--band);border-color:#fff}
 .kd-now{flex-wrap:wrap}
