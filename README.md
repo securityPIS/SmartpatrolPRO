@@ -75,6 +75,14 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Petugas yang off duty bulan berjalan tidak bisa masuk. Petugas baru dari form supervisor masuk ke daftar off duty.
 - Mode server: penugasan tersimpan di Supabase dan HP petugas ikut berubah (dimuat ulang tiap 5 menit dan saat ada sinyal).
 
+## Kondisi kapal dan History aktivitas
+
+- Langkah **Kondisi** di patroli berisi pilihan kondisi kapal: **Berlayar**, **Labuh Jangkar**, **Loading**, **Discharge**, **Bunkering**. Kondisi yang sedang berlangsung sudah terpilih; bila tidak berubah, cukup lanjut.
+- Memilih kondisi lain memunculkan formulir yang sama dengan formulir aktivitas: **Selesai** untuk kondisi lama (mis. nomor segel sesudah, penghentian sementara, foto, kejadian 5W 1H) dan **Mulai** untuk kondisi baru (mis. posisi Sandar di dermaga / STS, jenis muatan, voyage, segel sebelum, foto). Saat laporan patroli dikirim, kondisi lama selesai dan kondisi baru mulai pada jam yang sama, jadi durasinya tercatat.
+- Sandar dan STS termasuk Loading/Discharge/Bunkering (isian Posisi kapal). Lepas sandar termasuk Berlayar. Kunjungan Tamu, Sandar, Lepas Sandar, STS, dan Lainnya tidak dicatat lagi; catatan lamanya tetap terbaca, dan aktivitas lama yang masih berjalan bisa diselesaikan dari History.
+- Butir patroli khusus sandar (gangway, tali tambat & rat guard) muncul saat kondisi Loading, Discharge, atau Bunkering.
+- Menu **History** (dulu Aktivitas) berisi kondisi sekarang, total durasi tiap kondisi 30 hari terakhir, dan timeline semua kondisi/aktivitas dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
+
 ## Laporan dan offline
 
 - Laporan selalu disimpan dulu di HP (IndexedDB), lalu dikirim saat ada sinyal. Foto dan PDF diunggah ke bucket Storage `laporan`; di database hanya tersimpan path-nya.
