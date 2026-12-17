@@ -740,3 +740,23 @@ a.rs:active{transform:scale(.98)}
 @media(hover:hover) and (pointer:fine){.lp-pn:not([aria-current]):hover{border-color:var(--ink)}}
 .lp-el{padding:0 4px;color:var(--muted)}
 @media(max-width:640px){.lp-pg .btn span{display:none}.lp-pg .btn{padding-inline:10px}}
+/* Kirim laporan satu shift ke WhatsApp */
+.btn.wa{background:#128c4a;border-color:#128c4a;color:#fff}
+@media(hover:hover) and (pointer:fine){.btn.wa:not(:disabled):hover{background:#0f7a40}}
+.btn.wa.big{width:100%;margin-top:4px;justify-content:center;gap:10px}
+.wa-f{display:flex;flex-direction:column;gap:14px}
+.wa-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px}
+@media(max-width:480px){.wa-row{grid-template-columns:minmax(0,1fr)}}
+.wa-sh{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wa-sh .chip{min-height:44px;padding:4px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.wa-sh .chip small{font-size:11.5px;font-weight:600;opacity:.75}
+.wa-f textarea{min-height:220px;font-size:14px;line-height:1.45;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+.wa-st{display:flex;align-items:center;gap:6px;margin:-4px 0 0;font-size:13.5px;color:var(--muted)}
+.wa-st .ic{flex:none}
+.wa-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 14px;border-radius:var(--r);background:var(--surface2);font-size:14px}
+.wa-link>span{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.wa-link .lp-fl{flex:1 1 100%}
+.wa-la{display:flex;gap:8px}
+.wa-link .note-s{flex-basis:100%;margin-top:0}
+.wa-acts{display:flex;gap:8px;flex-wrap:wrap}
+.wa-acts .btn{flex:1}

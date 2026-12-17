@@ -92,6 +92,8 @@ const ICON = {
   rain: '<path d="M7 15.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 7 4.3 4.3 0 0 0 7 15.5z"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/>',
   storm: '<path d="M7 15h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 6.5 4.3 4.3 0 0 0 7 15z"/><path d="m12.5 15-2 3.5h3l-2 3.5"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/>',
+  chat: '<path d="M4.5 19.5l1.3-3.9A8 8 0 1 1 8.6 18.4z"/><path d="M9 10.5h6M9 13.5h4"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
 };
 const ic = (n, s = 20) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ''}</svg>`;
 
@@ -323,9 +325,10 @@ async function tarikMaster() {
     sup ? sb.from('petugas').select('*').order('urutan') : sb.rpc('daftar_petugas'),
     sup ? sb.from('temuan_selesai').select('id') : null,
     sup ? sb.from('patroli_berjalan').select('*').gte('tanggal', ymd(new Date(Date.now() - 2 * 864e5))) : null,
+    sup ? sb.from('pengaturan').select('nilai').eq('kunci', 'privat.wa_grup').maybeSingle() : null,
   ]);
   const err = res.find(x => x?.error); if (err) throw err.error;
-  const [k, t, pb, pg, pt, ts, bj] = res;
+  const [k, t, pb, pg, pt, ts, bj, wg] = res;
   LS.diam = true;
   try {
     KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [] })));
@@ -339,6 +342,7 @@ async function tarikMaster() {
     LS.set('dataPetugas', PETUGAS);
     if (ts) LS.set('closed', ts.data.map(x => x.id));
     if (bj) BERJALAN = bj.data;
+    if (wg) LS.set('waGrup', typeof wg.data?.nilai === 'string' ? wg.data.nilai : '');
   } finally { LS.diam = false; }
   if (me) { const p = PETUGAS.find(x => x.id === me.id); me = p ? asMe(p) : null; if (!me?.kapal) { me = null; F = null; LS.del('petugas'); } }
 }
@@ -1519,7 +1523,7 @@ ${lpSel('lpStatus', STATUS_LAP, f.status, 'Status')}
 <label class="lp-fl"><span>Cari</span><span class="pg-q">${ic('search', 18)}<input id="lpQ" type="search" placeholder="Petugas, kapal, atau judul" value="${esc(f.q)}" autocomplete="off"></span></label>
 </div></form>
 <div class="pg-bar"><p><span><b>${reps.length}</b> laporan</span><span><b>${nP}</b> patroli</span><span><b>${nT}</b> temuan</span><span><b>${nL}</b> LoP</span><span><b>${g.length}</b> tanggal</span></p>
-<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
+<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" title="Kirim laporan satu shift ke grup WhatsApp">${ic('chat', 18)} WhatsApp</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
 ${arsip.err ? `<p class="callout bad lp-err" role="alert">${esc(arsip.err)} <button type="button" class="btn sm ghost" data-act="lpRetry">Coba lagi</button></p>` : arsip.muat && g.length ? `<p class="pg-note">${ic('refresh', 15)} Memuat laporan dari server…</p>` : ''}
 <div class="lp-body">${isi}</div>
 ${CLOUD ? '' : '<p class="note">Prototipe: halaman ini hanya berisi laporan yang tersimpan di perangkat ini (tanpa data contoh dashboard).</p>'}`,
@@ -1672,6 +1676,183 @@ async function unduhPdf(btn) {
   } catch (e) {
     console.warn('PDF gagal dibuat', e); toast(String(e?.message || e).slice(0, 160));
   } finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } else if (route().r === 'laporan' && bolehRender()) render(); }
+}
+
+/* ---------- Laporan satu shift ke grup WhatsApp (supervisor) ---------- */
+// WhatsApp tidak bisa dikirimi pesan otomatis lewat link undangan grup. Alurnya:
+// - HP: menu Bagikan berisi PDF + teks; supervisor memilih WhatsApp lalu grupnya.
+// - Laptop (tidak bisa membagikan berkas): PDF terunduh, teks tersalin, grup WhatsApp dibuka; tinggal tempel teks dan lampirkan PDF.
+// Link grup disimpan di Supabase (pengaturan 'privat.wa_grup', hanya terbaca supervisor), tidak di repo.
+const WA_RE = /^https:\/\/(chat\.whatsapp\.com\/[A-Za-z0-9]{10,}|wa\.me\/[0-9]{8,})\/?$/;
+const waGrup = () => LS.get('waGrup', '') || '';
+async function simpanWaGrup(v) {
+  if (CLOUD) {
+    const { error } = await sbS.from('pengaturan').upsert({ kunci: 'privat.wa_grup', nilai: v, diubah: new Date().toISOString() });
+    if (error) throw error;
+  }
+  LS.diam = true; try { LS.set('waGrup', v); } finally { LS.diam = false; }
+}
+const nomorShift = key => (key === 'pagi' ? 1 : 2);
+const tglWa = tg => { const d = fromYmd(tg); return `${pad(d.getDate())}-${d.toLocaleDateString('id-ID', { month: 'long' })}-${d.getFullYear()}`; };
+// Shift bawaan: shift yang sedang berjalan, kecuali baru dimulai < 2 jam (berarti laporan shift sebelumnya yang dikirim).
+function shiftBawaan(now = new Date()) {
+  const sn = slotNow(now), si = slotInfo(sn.key, sn.tanggal);
+  if (now - si.start >= 2 * 3600e3) return { tg: sn.tanggal, key: sn.key };
+  return sn.key === 'malam' ? { tg: sn.tanggal, key: 'pagi' } : { tg: geserHari(sn.tanggal, -1), key: 'malam' };
+}
+// Urutan kelompok aktivitas: Loading, Discharge (selalu tampil), lalu jenis lain yang ada isinya.
+const WA_AKT = ['loading', 'discharge', 'sandar', 'lepas', 'sts', 'bunker', 'jangkar', 'tamu', 'lain'];
+// Data satu shift: status patroli tiap kapal dan aktivitas yang berlangsung selama jam shift.
+function dataShift(tg, key) {
+  const si = slotInfo(key, tg);
+  const patroli = KAPAL.map(k => { const rep = R.find(r => r.type === 'rutin' && r.kapalId === k.id && r.data.tanggal === tg && r.data.key === key); return { k, rep, tem: rep ? temuanOf(rep) : 0 }; });
+  const akt = R.filter(r => r.type === 'aktivitas' && AKT[r.akt] && KAPAL.some(k => k.id === r.kapalId) && r.data.mulai?.at
+    && new Date(r.data.mulai.at) < si.end && (!r.data.selesai || new Date(r.data.selesai.at) > si.start))
+    .sort((a, b) => a.data.mulai.at.localeCompare(b.data.mulai.at));
+  const grup = WA_AKT.map(a => ({ a, list: akt.filter(r => r.akt === a) })).filter(x => x.list.length || x.a === 'loading' || x.a === 'discharge');
+  return { tg, key, si, patroli, grup, tem: patroli.reduce((n, x) => n + x.tem, 0) };
+}
+// Satu baris per kapal di tiap kelompok aktivitas (kapal yang sama tidak ditulis dua kali).
+function barisAkt(x) {
+  const per = new Map();
+  x.list.forEach(r => { const a = per.get(r.kapalId) || []; a.push(r); per.set(r.kapalId, a); });
+  return [...per].map(([kid, rs]) => {
+    const nama = shipName(kid);
+    if (x.a === 'tamu') return `${nama}${rs.length > 1 ? ` (${rs.length} tamu)` : ''}`;
+    if (x.a === 'lain') return `${nama} - ${[...new Set(rs.map(r => r.data.mulai.namaAkt || 'Lainnya'))].join(', ')}`;
+    return nama;
+  });
+}
+function teksWa(d) {
+  const L = [`*LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN TANGGAL ${tglWa(d.tg)} shift ${nomorShift(d.key)}*`, '', '*Patroli Rutin*', ''];
+  d.patroli.forEach((x, i) => L.push(`${i + 1}. ${x.k.nama} - ${x.rep ? 'Selesai' : 'Belum'}${x.tem ? ` - ${x.tem} temuan` : ''}`));
+  if (!d.patroli.length) L.push('-');
+  L.push('', `total temuan ${d.tem}`, '', '*Laporan Aktifitas*');
+  d.grup.forEach((x, gi) => {
+    const b = barisAkt(x);
+    if (gi) L.push('');
+    L.push(`${AKT[x.a].nama} :`, '');
+    if (b.length) b.forEach((t, i) => L.push(`${i + 1}. ${t}`)); else L.push('-');
+  });
+  return L.join('\n');
+}
+// PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
+async function pdfShift(d) {
+  const { jsPDF, autoTable } = await muatPdf(), now = new Date();
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  const NAVY = [11, 31, 75], MUTED = [78, 92, 116], OK = [10, 127, 90], BAD = [232, 64, 28], WARN = [184, 90, 0];
+  const lbl = `${SLOTS[d.key].label} (${win(d.si)})`;
+  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 34, 'F');
+  doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR', M, 10);
+  doc.setTextColor(255, 255, 255); doc.setFontSize(14.5); doc.text('LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN', M, 18.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(200, 214, 240);
+  doc.text(pdfT(`${tglPanjang(fromYmd(d.tg))} · ${lbl}`), M, 26);
+  doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 26, { align: 'right' });
+  const sel = d.patroli.filter(x => x.rep).length;
+  const sub = (y, t) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, y); return y + 2.5; };
+  const gaya = { theme: 'grid', margin: { left: M, right: M, top: 14, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: 1.8, valign: 'top', lineColor: [214, 220, 230], textColor: [10, 22, 48] }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
+  let y = sub(44, `Patroli Rutin · ${sel} dari ${d.patroli.length} kapal selesai · total temuan ${d.tem}`);
+  autoTable(doc, { ...gaya, startY: y,
+    head: [['No', 'Kapal', 'Status', 'Jam lapor', 'Petugas', 'Temuan']],
+    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), x.rep ? (x.rep.data.terlambat ? 'Selesai (terlambat)' : 'Selesai') : 'Belum', x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
+    columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 34, fontStyle: 'bold' }, 3: { cellWidth: 20 }, 5: { cellWidth: 18, halign: 'center' } },
+    didParseCell: c => { if (c.section !== 'body') return; const x = d.patroli[c.row.index]; if (c.column.index === 2) c.cell.styles.textColor = !x.rep ? BAD : x.rep.data.terlambat ? WARN : OK; if (c.column.index === 5 && x.tem) { c.cell.styles.textColor = BAD; c.cell.styles.fontStyle = 'bold'; } },
+  });
+  y = doc.lastAutoTable.finalY + 9;
+  const tms = d.patroli.flatMap(x => (x.rep?.data.titik || []).flatMap(t => temuanTitik(t).map(m => [pdfT(x.k.nama), pdfT(t.nama), pdfT([m.butir && !m.lama ? m.butir : '', m.apa || m.uraian].filter(Boolean).join('\n')), pdfT([m.siapa && `Who: ${m.siapa}`, m.bagaimana && `How: ${m.bagaimana}`, m.tindakan && `Tindakan: ${m.tindakan}`].filter(Boolean).join('\n') || '-')])));
+  if (tms.length) {
+    if (y > H - 40) { doc.addPage(); y = 18; }
+    y = sub(y, `Rincian temuan (${tms.length})`);
+    autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', 'Titik', 'Temuan', 'Keterangan']], body: tms.map((t, i) => [i + 1, ...t]),
+      columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 34 }, 2: { cellWidth: 28 }, 3: { textColor: BAD } } });
+    y = doc.lastAutoTable.finalY + 9;
+  }
+  if (y > H - 40) { doc.addPage(); y = 18; }
+  y = sub(y, 'Laporan Aktifitas');
+  const ketAkt = r => { const m = r.data.mulai || {}; return pdfT(r.akt === 'tamu' ? [m.nama, m.instansi].filter(Boolean).join(' · ') : r.akt === 'sts' ? (m.mitra ? `Mitra: ${m.mitra}` : '') : r.akt === 'lain' ? m.namaAkt || '' : [m.muatan, m.voyage && `Voyage ${m.voyage}`].filter(Boolean).join(' · ')); };
+  const body = d.grup.flatMap(x => [[{ content: AKT[x.a].nama, colSpan: 6, styles: { fillColor: [242, 244, 248], fontStyle: 'bold', textColor: NAVY, halign: 'left' } }],
+    ...(x.list.length ? x.list.map((r, i) => [i + 1, pdfT(shipName(r.kapalId)), `${tgl(r.data.mulai.at)} ${hm(r.data.mulai.at)}`, r.data.selesai ? `${tgl(r.data.selesai.at)} ${hm(r.data.selesai.at)}` : 'Berjalan', pdfT(r.data.mulai.lokasi || '-'), ketAkt(r) || '-'])
+      : [[{ content: 'Tidak ada', colSpan: 6, styles: { textColor: MUTED, fontStyle: 'italic', halign: 'left' } }]])]);
+  autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', 'Mulai', 'Selesai', 'Lokasi', 'Keterangan']], body,
+    columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 36 }, 2: { cellWidth: 24 }, 3: { cellWidth: 24 } } });
+  const total = doc.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+    doc.text(pdfT(`SmartPatrol OPR · ${tglWa(d.tg)} shift ${nomorShift(d.key)}`), M, H - 6);
+    doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
+  }
+  return { blob: doc.output('blob'), halaman: total };
+}
+// Mode server: muat laporan tanggal itu dan 7 hari sebelumnya (aktivitas panjang yang dimulai lebih awal).
+async function muatRentang(a, b) {
+  for (let i = 0; i < 3; i++) { pastikanArsip(a, b); if (!arsip.muat) break; await arsip.muat; }
+  if (arsip.gagal === `${a}_${b}` && arsip.err) throw new Error(arsip.err);
+}
+// Lembar WhatsApp. wa.gen menandai pembuatan PDF terbaru supaya hasil lama yang terlambat tidak dipakai.
+const wa = { tg: '', key: 'pagi', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
+const waNama = () => `laporan-pengamanan_${wa.tg}_shift${nomorShift(wa.key)}.pdf`;
+function waBuka() { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
+function waSheet() {
+  const m = $('#menu'), hariIni = ymd(new Date()), link = waGrup(), share = !!navigator.canShare;
+  const shiftB = k => `<button type="button" class="chip" data-act="waShift" data-k="${k}" aria-pressed="${wa.key === k}">${SLOTS[k].label} <small>${win(slotInfo(k, wa.tg || hariIni))}</small></button>`;
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Kirim laporan ke WhatsApp</b><small>Satu shift ∙ PDF + teks pesan</small></div>
+<div class="wa-f">
+<div class="wa-row"><label class="lp-fl"><span>Tanggal</span><input id="waTgl" type="date" value="${wa.tg}" max="${hariIni}"></label>
+<div class="lp-fl"><span>Shift</span><div class="chips wa-sh">${shiftB('pagi')}${shiftB('malam')}</div></div></div>
+<label class="lp-fl"><span>Teks pesan (bisa diubah sebelum dikirim)</span><textarea id="waTeks" rows="12" spellcheck="false">${esc(wa.teks)}</textarea></label>
+<p class="wa-st" id="waSt" role="status">${waStatus()}</p>
+<div class="wa-link">${wa.ubahLink ? `<label class="lp-fl"><span>Link grup WhatsApp</span><input id="waLinkIn" type="url" inputmode="url" placeholder="https://chat.whatsapp.com/…" value="${esc(link)}" autocomplete="off"></label><div class="wa-la"><button type="button" class="btn sm primary" data-act="waSimpanLink">Simpan link</button>${link ? '<button type="button" class="btn sm ghost" data-act="waBatalLink">Batal</button>' : ''}</div><small class="note-s">${CLOUD ? 'Tersimpan di server dan hanya terlihat oleh supervisor.' : 'Prototipe: tersimpan di perangkat ini saja.'}</small>`
+    : `<span>${ic('users', 16)} Grup: <b>${esc(link.replace(/^https:\/\//, ''))}</b></span><button type="button" class="btn sm ghost" data-act="waUbahLink">Ubah</button>`}</div>
+<button type="button" class="btn big wa" data-act="waKirim" id="waKirim"${wa.pdf ? '' : ' disabled'}>${ic('chat', 20)}<span>${wa.pdf ? 'Kirim ke WhatsApp' : 'Menyiapkan PDF…'}</span></button>
+<div class="wa-acts"><button type="button" class="btn sm ghost" data-act="waSalin">${ic('copy', 18)} Salin teks</button><button type="button" class="btn sm ghost" data-act="waUnduh" id="waUnduh"${wa.pdf ? '' : ' disabled'}>${ic('load', 18)} Unduh PDF</button></div>
+<small class="note-s">${share ? 'Di HP: pilih <b>WhatsApp</b>, lalu pilih grupnya. Teks juga disalin; tempel bila tidak ikut terkirim.' : 'Di laptop: PDF diunduh, teks disalin, lalu grup WhatsApp dibuka. Tempel teks (Ctrl+V) dan lampirkan PDF-nya.'}</small>
+</div>
+<button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
+  if (!m.open) m.showModal();
+}
+const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}…`);
+// Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
+function waSegar() {
+  const st = $('#waSt'); if (st) st.innerHTML = waStatus();
+  const k = $('#waKirim'); if (k) { k.disabled = !wa.pdf; k.querySelector('span').textContent = wa.pdf ? 'Kirim ke WhatsApp' : 'Menyiapkan PDF…'; }
+  const u = $('#waUnduh'); if (u) u.disabled = !wa.pdf;
+}
+// Siapkan teks dan PDF lebih dulu, supaya saat tombol Kirim ditekan menu Bagikan langsung terbuka
+// (Safari/Chrome hanya mengizinkan Bagikan tepat saat tombol diketuk, tanpa menunggu).
+async function waSiapkan() {
+  const g = ++wa.gen; wa.pdf = null; wa.err = '';
+  try {
+    await muatRentang(geserHari(wa.tg, -7), wa.tg);
+    if (g !== wa.gen) return;
+    const d = dataShift(wa.tg, wa.key); wa.teks = teksWa(d);
+    const t = $('#waTeks'); if (t) t.value = wa.teks;
+    const pdf = await pdfShift(d);
+    if (g !== wa.gen) return;
+    wa.pdf = pdf;
+  } catch (e) { if (g !== wa.gen) return; console.warn('Laporan WhatsApp gagal disiapkan', e); wa.err = String(e?.message || e).slice(0, 160); }
+  waSegar();
+}
+function waUnduhPdf() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(wa.pdf.blob); a.download = waNama();
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const waSalinTeks = () => (navigator.clipboard?.writeText ? navigator.clipboard.writeText(wa.teks) : Promise.reject(new Error('clipboard')));
+function waKirim() {
+  if (!wa.pdf) return;
+  wa.teks = $('#waTeks')?.value ?? wa.teks;
+  const file = new File([wa.pdf.blob], waNama(), { type: 'application/pdf' });
+  const salin = waSalinTeks().then(() => true, () => false);
+  if (navigator.canShare?.({ files: [file] })) {
+    navigator.share({ files: [file], text: wa.teks, title: `Laporan ${tglWa(wa.tg)} shift ${nomorShift(wa.key)}` })
+      .then(() => toast('Laporan dibagikan. Bila teks tidak ikut, tempel dari clipboard.'))
+      .catch(e => { if (e?.name !== 'AbortError') { toast('Bagikan gagal. PDF diunduh; kirim manual ke grup.'); waUnduhPdf(); } });
+    return;
+  }
+  // Laptop: unduh PDF, salin teks, buka grup WhatsApp.
+  waUnduhPdf();
+  const link = waGrup();
+  if (link) window.open(link, '_blank', 'noopener');
+  salin.then(ok => toast(`${ok ? 'Teks disalin dan PDF diunduh.' : 'PDF diunduh; salin teks dari kotak pesan.'} ${link ? 'Di grup WhatsApp: tempel teks lalu lampirkan PDF.' : 'Isi link grup supaya grupnya terbuka otomatis.'}`));
 }
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
@@ -2143,7 +2324,7 @@ async function keluarSupervisor() {
   await sbS.auth.signOut().catch(() => {});
   supAktif = false; antreAwan.clear(); LS.del('antreAwan');
   // Data pribadi petugas tidak disimpan di HP setelah supervisor keluar.
-  LS.diam = true; LS.del('dataPetugas'); PETUGAS.length = 0; LS.diam = false;
+  LS.diam = true; LS.del('dataPetugas'); LS.del('waGrup'); PETUGAS.length = 0; LS.diam = false;
   render(); toast('Keluar dari dashboard supervisor');
   tarikMaster().then(render).catch(() => {});
 }
@@ -2305,6 +2486,21 @@ const ACT = {
   // Buka/tutup semua tanggal di halaman yang sedang tampil.
   lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'tutup' ? lapTutup.add(b.dataset.d) : lapTutup.delete(b.dataset.d))); render(); },
   lpPdf: el => unduhPdf(el),
+  // Laporan satu shift ke WhatsApp
+  waBuka,
+  waShift: el => { wa.key = el.dataset.k; document.querySelectorAll('.wa-sh .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === wa.key)); waSiapkan(); waSegar(); },
+  waUbahLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = true; waSheet(); $('#waLinkIn')?.focus(); },
+  waBatalLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = false; waSheet(); },
+  waSimpanLink: async el => {
+    const v = ($('#waLinkIn')?.value || '').trim().replace(/^http:\/\//, 'https://');
+    if (v && !WA_RE.test(v)) { toast('Link grup harus seperti https://chat.whatsapp.com/XXXX'); return $('#waLinkIn')?.focus(); }
+    el.disabled = true;
+    try { await simpanWaGrup(v); wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = !v; waSheet(); toast(v ? 'Link grup WhatsApp disimpan' : 'Link grup dihapus'); }
+    catch (e) { el.disabled = false; toast(pesanAwan(e, 'Link belum tersimpan')); }
+  },
+  waKirim,
+  waSalin: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; waSalinTeks().then(() => toast('Teks pesan disalin'), () => toast('Tidak bisa menyalin otomatis; pilih teksnya lalu salin manual.')); },
+  waUnduh: () => { if (wa.pdf) waUnduhPdf(); },
   lpReset: () => { Object.assign(lapFilter(), { kapal: '', jenis: '', status: '', q: '' }); lapHal = 1; render(); },
   lpRetry: () => { arsip.gagal = ''; arsip.err = ''; render(); },
   lpCsv: unduhCsv,
@@ -2342,6 +2538,7 @@ document.addEventListener('input', e => {
   if (el.id === 'pgq') { pgQ = el.value; return render(); }
   if (el.id === 'kpq') { kpQ = el.value; return render(); }
   if (el.id === 'ptq') { ptQ = el.value; return render(); }
+  if (el.id === 'waTeks') { wa.teks = el.value; return; }
   if (el.id === 'lpQ') { lapFilter().q = el.value; lapHal = 1; return render(); }
   if (el.id === 'q') { Q = el.value; if (pickId && namaP(PETUGAS.find(p => p.id === pickId)) !== Q) { pickId = null; nrpErr = ''; $('#assign').innerHTML = assignBox(); } openOpts(true); return; }
   if (el.dataset.bind && F) { setP(F, el.dataset.bind, el.value); saveDraftSoon(); }
@@ -2380,6 +2577,7 @@ document.addEventListener('keydown', e => {
 // Saringan halaman Laporan.
 const LP_FIELD = { lpDari: 'dari', lpSampai: 'sampai', lpKapal: 'kapal', lpJenis: 'jenis', lpStatus: 'status' };
 document.addEventListener('change', e => {
+  if (e.target.id === 'waTgl') { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { wa.tg = e.target.value; waSiapkan(); waSegar(); } return; }
   const k = LP_FIELD[e.target.id]; if (!k) return;
   const f = lapFilter(), v = e.target.value;
   if ((k === 'dari' || k === 'sampai') && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return; // tanggal belum lengkap diketik
