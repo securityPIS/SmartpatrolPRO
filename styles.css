@@ -804,3 +804,42 @@ a.rs:active{transform:scale(.98)}
 .htl-c small{display:block;margin-top:4px;color:var(--muted);font-size:13.5px}
 .htl-c .btn{margin-top:8px}
 @media(hover:hover) and (pointer:fine){.htl-c .htl-a:hover b{text-decoration:underline;text-underline-offset:3px}}
+/* Kartu kondisi di beranda + jendela cek kondisi */
+.kd-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;margin:16px 0 0;padding:14px 16px;border-radius:var(--r);background:var(--band);color:#fff;border:2px solid transparent}
+.kd-card.warn{border-color:#ffb347}
+.kd-card.none{background:var(--surface2);color:var(--ink)}
+.kd-card.none>.ic{color:var(--muted)}
+.kd-card.none div{flex:1}
+.kd-card .htl-k.big{width:46px;height:46px}
+.kd-ci{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.kd-ci>b{font:800 24px/1.1 var(--head)}
+.kd-ci small{color:var(--onband2);font-size:13.5px}
+.kd-card.none small{color:var(--muted)}
+.kd-ci .kd-dur{color:#fff;font-weight:800}
+.kd-k{display:inline-flex;align-items:center;gap:5px}
+.kd-card.warn .kd-k{color:#ffb347;font-weight:700}
+.kd-acts{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:480px){.kd-acts{width:100%}.kd-acts>*{flex:1}}
+.btn.onband{color:#fff;border-color:rgba(255,255,255,.45);background:transparent}
+.btn.onband2{background:#fff;color:var(--band);border-color:#fff}
+.kd-now{flex-wrap:wrap}
+.kd-now div{flex:1}
+.kd-cek{display:flex;align-items:center;gap:14px;margin:6px 0 12px}
+.kd-cek .htl-k.big{width:56px;height:56px;background:var(--band);color:#fff}
+.kd-cek div{display:flex;flex-direction:column}
+.kd-cek b{font:800 28px/1.1 var(--head)}
+.kd-cek small{color:var(--muted);font-size:14px}
+.kd-why{margin:0 0 14px;color:var(--muted);font-size:15px}
+.kd-cek+.callout{margin-top:0}
+.btn.kd-ganti{width:100%;margin-top:8px;justify-content:center;gap:10px;background:var(--surface);border-color:var(--ink);color:var(--ink)}
+.kd-tip{margin:-6px 0 12px}
+/* Laporan: tabel durasi kondisi */
+.lp-dur{margin:18px 0 0}
+.lp-dur summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none;margin-bottom:10px}
+.lp-dur summary::-webkit-details-marker{display:none}
+.lp-dur summary .sec{margin:8px 0 0}
+.lp-dur summary small{color:var(--muted);font-size:14px}
+.lp-dur summary::before{content:'▾';color:var(--muted);font-size:14px}
+.lp-dur:not([open]) summary::before{content:'▸'}
+.lp-dur td small{display:block;color:var(--muted);font-size:12.5px}
+.lp-rata td{background:var(--surface2)}
