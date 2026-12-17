@@ -147,15 +147,18 @@ const stepOk = x => /^\d+$/.test(x ?? '') && +x <= NT() + 1;
 const SEGEL1 = [{ k: 'segel', l: 'Nomor segel manifold / valve (sebelum)', hint: 'Pisahkan dengan koma' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
 const SEGEL2 = [{ k: 'segel', l: 'Nomor segel (sesudah)', req: 1 }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
 const CARGO = [{ k: 'muatan', l: 'Jenis muatan', t: 'sel', o: MUATAN, req: 1 }, { k: 'voyage', l: 'Nomor voyage' }, { k: 'hadir', l: 'Pihak yang hadir', t: 'multi', o: ['Surveyor', 'Loading Master', 'Bea Cukai', 'Pihak Terminal'] }, ...SEGEL1];
-const CARGO_END = [...SEGEL2, { k: 'stop', l: 'Ada penghentian sementara?', t: 'yn', req: 1 }, { k: 'stopAlasan', l: 'Alasan dan jam penghentian', req: 1, show: d => d.stop === 'ya' }];
+// Selesai Loading/Discharge: nomor segel dan foto boleh dikosongkan.
+const CARGO_END = [{ k: 'segel', l: 'Nomor segel (sesudah)', hint: 'Opsional' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }, { k: 'stop', l: 'Ada penghentian sementara?', t: 'yn', req: 1 }, { k: 'stopAlasan', l: 'Alasan dan jam penghentian', req: 1, show: d => d.stop === 'ya' }];
 const GERAK = [{ k: 'pandu', l: 'Pandu naik', t: 'yn' }, { k: 'tug', l: 'Jumlah kapal tunda', t: 'num' }];
 // Sandar dan STS termasuk Loading/Discharge/Bunkering: dicatat sebagai posisi kapal saat kondisi itu dimulai.
+// Foto saat selesai wajib, kecuali jenis yang menandai fotoOpt / fotoSOpt.
+const fotoSWajib = A => !A.fotoOpt && !A.fotoSOpt;
 const POSISI = [{ k: 'posisi', l: 'Posisi kapal', t: 'chips', o: ['Sandar di dermaga', 'STS'], req: 1 }, { k: 'mitra', l: 'Nama kapal mitra (STS)', req: 1, show: d => d.posisi === 'STS' }];
 const AKT = {
   // Berlayar = lepas sandar / berangkat.
   berlayar: { nama: 'Berlayar', ic: 'unberth', m: [...GERAK, { k: 'sweep', l: 'Sweeping penumpang gelap sudah dilakukan', t: 'yn', req: 1 }], s: [], lokasiPh: 'Pelabuhan asal / nama perairan' },
-  loading: { nama: 'Loading', ic: 'load', m: [...POSISI, ...CARGO], s: CARGO_END },
-  discharge: { nama: 'Discharge', ic: 'discharge', m: [...POSISI, ...CARGO], s: CARGO_END },
+  loading: { nama: 'Loading', ic: 'load', m: [...POSISI, ...CARGO], s: CARGO_END, fotoSOpt: 1 },
+  discharge: { nama: 'Discharge', ic: 'discharge', m: [...POSISI, ...CARGO], s: CARGO_END, fotoSOpt: 1 },
   sandar: { nama: 'Sandar', ic: 'berth', m: GERAK, s: [{ k: 'gangway', l: 'Gangway terpasang dan dijaga', t: 'yn', req: 1 }, { k: 'rat', l: 'Rat guard terpasang', t: 'yn', req: 1 }], jamS: 'Jam semua tali terikat' },
   lepas: { nama: 'Lepas Sandar', ic: 'unberth', m: GERAK, jamS: 'Jam semua tali dilepas', s: [
     { k: 'sweep', l: 'Sweeping penumpang gelap sudah dilakukan', t: 'yn', req: 1 },
@@ -948,7 +951,7 @@ function kondisiForm(o, p) {
     const B = AKT[run.akt];
     out += `<section class="kd"><h3 class="kd-h">${ic(B.ic, 18)} Selesai: ${esc(aktNama(run))}<small>sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${lamaJalan(run)}</small></h3>
 ${B.s.map(f => fspec(f, xp, x)).join('')}
-${fld(`Foto saat ${B.nama} selesai`, photos(`${xp}.foto`, x.foto, 3, `${B.nama} ∙ selesai`), { req: !B.fotoOpt })}
+${fld(`Foto saat ${B.nama} selesai`, photos(`${xp}.foto`, x.foto, 3, `${B.nama} ∙ selesai`), { req: fotoSWajib(B) })}
 ${fld(`Ada kejadian selama ${B.nama}?`, yn(`${xp}.kejadian`, x.kejadian), { req: 1 })}
 ${x.kejadian === 'ya' ? w5(`${xp}.tm`, x.tm, whereKondisi(run), { solo: 1, apaPh: 'Contoh: kebocoran kecil di flange manifold nomor 2' }) : ''}
 ${fld('Keterangan', ta(`${xp}.ket`, x.ket, 'Opsional'), { for: idOf(`${xp}.ket`) })}</section>`;
@@ -966,7 +969,7 @@ function errKondisi(o) {
   const A = AKT[a], m = o.akm?.[a] || {}, x = o.aks || {}, e = [];
   if (run) {
     const B = AKT[run.akt];
-    e.push(...errSpec(B.s, x).map(t => `${B.nama} selesai: ${t}`), ...(!B.fotoOpt && !x.foto?.length ? [`Foto saat ${B.nama} selesai`] : []),
+    e.push(...errSpec(B.s, x).map(t => `${B.nama} selesai: ${t}`), ...(fotoSWajib(B) && !x.foto?.length ? [`Foto saat ${B.nama} selesai`] : []),
       ...(x.kejadian ? [] : [`Ada kejadian selama ${B.nama}?`]), ...(x.kejadian === 'ya' ? errW5(x.tm, `Kejadian ${B.nama}`) : []));
   }
   e.push(...errJam(m), ...errSpec(A.m, m).map(t => `${A.nama}: ${t}`), ...(!A.fotoOpt && !m.foto?.length ? [`Foto saat ${A.nama} mulai`] : []));
@@ -1205,7 +1208,7 @@ function vSelesai(id) {
     body: `<div class="card"><span class="ri">${ic(A.ic)}</span><span class="rt"><b>${esc(aktNama(r))}</b><small>Mulai ${hm(m.at)}, ${tgl(m.at)} ∙ ${esc(m.lokasi)} ∙ oleh ${esc(m.petugasNama)}</small></span><span class="pill open">${lama}</span></div>
 ${jamField('d', d, A.jamS || 'Jam selesai')}
 ${A.s.map(f => fspec(f, 'd', d)).join('')}
-${fld('Foto saat selesai', photos('d.foto', d.foto, 3, `${A.nama} ∙ selesai`), { req: !A.fotoOpt })}
+${fld('Foto saat selesai', photos('d.foto', d.foto, 3, `${A.nama} ∙ selesai`), { req: fotoSWajib(A) })}
 ${fld('Ada kejadian selama aktivitas?', yn('d.kejadian', d.kejadian), { req: 1 })}
 ${d.kejadian === 'ya' ? w5('d.tm', d.tm, whereAkt(r), { solo: 1, apaPh: 'Contoh: kebocoran kecil di flange manifold nomor 2' }) : ''}
 ${fld('Keterangan', ta('d.ket', d.ket, 'Opsional'), { for: idOf('d.ket') })}
@@ -1215,7 +1218,7 @@ ${errBox()}`,
 }
 async function simpanSelesai() {
   const r = R.find(x => x.id === F.id), A = AKT[r.akt], d = F.d;
-  const e = [...errJam(d), ...errSpec(A.s, d), ...(!A.fotoOpt && !d.foto.length ? ['Foto saat selesai'] : []), ...(d.kejadian ? [] : ['Ada kejadian selama aktivitas?']),
+  const e = [...errJam(d), ...errSpec(A.s, d), ...(fotoSWajib(A) && !d.foto.length ? ['Foto saat selesai'] : []), ...(d.kejadian ? [] : ['Ada kejadian selama aktivitas?']),
     ...(d.kejadian === 'ya' ? errW5(d.tm, 'Kejadian') : [])];
   if (e.length) return showErr(e);
   const j = resolveJam(d);
