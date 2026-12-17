@@ -156,7 +156,7 @@ const fotoSWajib = A => !A.fotoOpt && !A.fotoSOpt;
 const POSISI = [{ k: 'posisi', l: 'Posisi kapal', t: 'chips', o: ['Sandar di dermaga', 'STS'], req: 1 }, { k: 'mitra', l: 'Nama kapal mitra (STS)', req: 1, show: d => d.posisi === 'STS' }];
 const AKT = {
   // Berlayar = lepas sandar / berangkat.
-  berlayar: { nama: 'Berlayar', ic: 'unberth', m: [...GERAK, { k: 'sweep', l: 'Sweeping penumpang gelap sudah dilakukan', t: 'yn', req: 1 }], s: [], lokasiPh: 'Pelabuhan asal / nama perairan' },
+  berlayar: { nama: 'Berlayar', ic: 'unberth', m: [...GERAK, { k: 'sweep', l: 'Sweeping penumpang gelap sudah dilakukan', t: 'yn', req: 1 }], s: [], lokasiPh: 'Pelabuhan asal / nama perairan', fotoOpt: 1, fotoL: 'Foto saat Berlayar mulai (opsional)' },
   loading: { nama: 'Loading', ic: 'load', m: [...POSISI, ...CARGO], s: CARGO_END, fotoSOpt: 1 },
   discharge: { nama: 'Discharge', ic: 'discharge', m: [...POSISI, ...CARGO], s: CARGO_END, fotoSOpt: 1 },
   sandar: { nama: 'Sandar', ic: 'berth', m: GERAK, s: [{ k: 'gangway', l: 'Gangway terpasang dan dijaga', t: 'yn', req: 1 }, { k: 'rat', l: 'Rat guard terpasang', t: 'yn', req: 1 }], jamS: 'Jam semua tali terikat' },
