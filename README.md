@@ -54,6 +54,12 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - **Mode server**: supervisor masuk dengan email + password (akun Supabase yang terdaftar di tabel `supervisor`, lihat DEPLOY-SUPABASE.md). Data dimuat ulang tiap menit. Saat keluar, data pribadi petugas dihapus dari perangkat.
 - **Mode prototipe**: dikunci password; di kode hanya tersimpan hash SHA-256-nya (`SUP_HASH` di `app.js`). Sesi berakhir saat tab ditutup.
 
+## Data kapal (supervisor)
+
+- Tabel berisi kolom: Kapal (nama dan jenis), **Start onboard** (tanggal kapal mulai dijaga, plus hari ke-berapa sejak tanggal itu), **Start location** (tempat kapal mulai dijaga), Petugas bulan ini, dan tombol Ubah/Hapus.
+- Nomor IMO, call sign, dan rute tetap bisa diisi di formulir Ubah, tapi tidak ditampilkan di tabel. Pencarian mencakup nama, jenis, start location, IMO, call sign, dan rute.
+- Mode server: tersimpan di kolom `mulai_jaga` dan `lokasi_jaga` tabel `kapal` (migrasi `20261217010000_kapal_mulai_jaga.sql`). Aplikasi versi lama yang menyimpan data kapal tidak menghapus kedua nilai itu.
+
 ## Data petugas (supervisor)
 
 - Halaman **Data petugas** berisi kolom: No, Nama, Pangkat, NRP, No HP, Tempat/tgl lahir, No KTP, Ukuran wearpack, Ukuran sepatu, Satuan, dan Kapal (penugasan bulan berjalan). Bisa tambah, ubah, hapus, dan cari.

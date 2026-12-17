@@ -331,7 +331,7 @@ async function tarikMaster() {
   const [k, t, pb, pg, pt, ts, bj, wg] = res;
   LS.diam = true;
   try {
-    KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [] })));
+    KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [], ...(x.mulai_jaga ? { mulaiJaga: x.mulai_jaga } : {}), ...(x.lokasi_jaga ? { lokasiJaga: x.lokasi_jaga } : {}) })));
     LS.set('kapal', KAPAL);
     if (Array.isArray(t.data?.nilai) && t.data.nilai.length) { TITIK.splice(0, TITIK.length, ...t.data.nilai); LS.set('titik', TITIK); }
     const tugas = Object.fromEntries(pb.data.map(b => [b.bulan, Object.fromEntries(KAPAL.map(x => [x.id, []]))]));
@@ -361,7 +361,7 @@ async function dorong() {
   if (!antreAwan.size || !navigator.onLine || !supOk()) return;
   try {
     for (const k of AWAN.filter(x => antreAwan.has(x))) {
-      const r = k === 'kapal' ? await sbS.rpc('simpan_kapal', { data: KAPAL })
+      const r = k === 'kapal' ? await sbS.rpc('simpan_kapal', { data: KAPAL.map(x => ({ ...x, mulaiJaga: x.mulaiJaga || '', lokasiJaga: x.lokasiJaga || '' })) })
         : k === 'dataPetugas' ? await sbS.rpc('simpan_petugas', { data: PETUGAS })
         : k === 'tugas' ? await sbS.rpc('simpan_penugasan', { data: LS.get('tugas', {}) })
         : k === 'titik' ? await sbS.from('pengaturan').upsert({ kunci: 'titik', nilai: TITIK, diubah: new Date().toISOString() })
@@ -1904,12 +1904,15 @@ let kpQ = '';
 const kapalLapor = id => R.filter(r => r.kapalId === id).length;
 function vKapal() {
   const map = tugasBulan(bulanKey()), q = kpQ.trim().toLowerCase();
-  const list = KAPAL.filter(k => !q || [k.nama, k.jenis, k.imo, k.callsign, ...(k.rute || [])].some(v => (v || '').toLowerCase().includes(q)));
+  const list = KAPAL.filter(k => !q || [k.nama, k.jenis, k.lokasiJaga, k.imo, k.callsign, ...(k.rute || [])].some(v => (v || '').toLowerCase().includes(q)));
   const jenis = [...new Set(KAPAL.map(k => k.jenis))].sort().map(j => `<span><b>${KAPAL.filter(k => k.jenis === j).length}</b> ${esc(j)}</span>`).join('');
   const none = '<span class="muted">–</span>';
   const row = k => {
-    const n = (map[k.id] || []).length, r = kapalLapor(k.id);
-    return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="IMO">${k.imo ? esc(k.imo) : none}</td><td data-l="Call sign">${k.callsign ? esc(k.callsign) : none}</td><td data-l="Rute">${k.rute?.length ? `<span class="kp-rute">${k.rute.map(esc).join('<i> → </i>')}</span>` : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td><td data-l="Laporan">${r || none}</td>
+    const n = (map[k.id] || []).length;
+    // Start onboard: tanggal mulai dijaga + lama dijaga (hari ke-N, dihitung sejak tanggal itu).
+    const hari = k.mulaiJaga ? Math.round((fromYmd(ymd(new Date())) - fromYmd(k.mulaiJaga)) / 864e5) + 1 : 0;
+    const mulai = k.mulaiJaga ? `${esc(fromYmd(k.mulaiJaga).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }))}${hari > 0 ? `<small>hari ke-${hari}</small>` : ''}` : none;
+    return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="Start onboard">${mulai}</td><td data-l="Start location">${k.lokasiJaga ? `<span class="kp-lok">${ic('pin', 15)}${esc(k.lokasiJaga)}</span>` : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td>
 <td class="kp-act"><button type="button" class="btn sm ghost" data-act="kapalEdit" data-id="${k.id}" aria-label="Ubah ${esc(k.nama)}">${ic('edit', 18)} Ubah</button><button type="button" class="btn sm ghost danger" data-act="kapalDel" data-id="${k.id}" aria-label="Hapus ${esc(k.nama)}">${ic('trash', 18)} Hapus</button></td></tr>`;
   };
   return {
@@ -1917,8 +1920,8 @@ function vKapal() {
     body: `<section class="pg-h"><div><p class="eyebrow">${ic('anchor', 16)} Armada</p><h1>Data kapal</h1><p>Tambah, ubah, atau hapus kapal yang dipantau. Perubahan langsung dipakai di dashboard, penugasan, dan aplikasi petugas.</p></div>
 <button type="button" class="btn primary kp-add" data-act="kapalAdd">${ic('plus', 20)} Tambah kapal</button></section>
 <div class="pg-bar"><p><span><b>${KAPAL.length}</b> kapal</span>${jenis}</p>
-<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari kapal, IMO, atau pelabuhan" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
-<div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>IMO</th><th>Call sign</th><th>Rute</th><th>Petugas bulan ini</th><th>Laporan</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
+<div class="pg-tools"><label class="pg-q">${ic('search', 18)}<input id="kpq" type="search" placeholder="Cari kapal, lokasi, atau IMO" value="${esc(kpQ)}" aria-label="Cari kapal" autocomplete="off"></label></div></div>
+<div class="kp-list">${list.length ? `<div class="tw"><table class="stack"><thead><tr><th>Kapal</th><th>Start onboard</th><th>Start location</th><th>Petugas bulan ini</th><th><span class="sr">Aksi</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="empty">${KAPAL.length ? 'Tidak ada kapal yang cocok dengan pencarian.' : 'Belum ada kapal. Tambahkan kapal pertama.'}</p>`}</div>
 <p class="note">${CLOUD ? '' : 'Prototipe: data kapal tersimpan di perangkat ini. '}Menghapus kapal tidak menghapus laporan lamanya.</p>`,
   };
 }
@@ -1933,6 +1936,7 @@ function kapalSheet(id, err = '', v = null) {
 <div class="sheet-h"><b>${k ? 'Ubah data kapal' : 'Tambah kapal'}</b><small>${k ? esc(k.nama) : 'Kapal baru langsung muncul di dashboard dan penugasan.'}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
 ${f('nama', 'Nama kapal', { req: 1, ph: 'Contoh: MT Arunika' })}${f('jenis', 'Jenis kapal', { req: 1, ph: 'Pilih atau ketik jenis', list: 'dl-jenis' })}${dl('dl-jenis', JENIS_KAPAL)}
+<div class="grid2"><div class="fld"><label class="lbl" for="k-mulaiJaga">Start onboard</label><input id="k-mulaiJaga" name="mulaiJaga" type="date" value="${esc(d.mulaiJaga || '')}" max="${ymd(new Date())}"><small>Tanggal kapal mulai dijaga</small></div><div class="fld"><label class="lbl" for="k-lokasiJaga">Start location</label><input id="k-lokasiJaga" name="lokasiJaga" value="${esc(d.lokasiJaga || '')}" list="dl-pel" autocomplete="off" placeholder="Pilih atau ketik lokasi"><small>Tempat kapal mulai dijaga</small></div></div>
 <div class="grid2">${f('imo', 'Nomor IMO', { ph: '7 angka', im: 'numeric' })}${f('callsign', 'Call sign', { ph: 'Contoh: PNAB' })}</div>
 <div class="fld"><span class="lbl" id="k-rute-l">Rute</span><ol class="krute" aria-labelledby="k-rute-l">${rute.map(stop).join('')}</ol>${dl('dl-pel', PELABUHAN)}
 <button type="button" class="btn sm ghost kr-add" data-act="kapalRuteAdd">${ic('plus', 18)} Tambah pelabuhan</button><small>Urutkan dari pelabuhan asal sampai tujuan. Boleh lebih dari 2 pelabuhan.</small></div>
@@ -1943,7 +1947,7 @@ const rapi = x => x.trim().replace(/\s+/g, ' ');
 // Baca isian formulir kapal (baris rute kosong tetap ikut, supaya bisa ditampilkan ulang).
 const bacaKapal = form => {
   const get = n => rapi(form.elements[n].value);
-  return { nama: get('nama'), jenis: get('jenis'), imo: get('imo'), callsign: get('callsign').toUpperCase(), rute: [...form.querySelectorAll('[name=rute]')].map(i => rapi(i.value)) };
+  return { nama: get('nama'), jenis: get('jenis'), mulaiJaga: form.elements.mulaiJaga.value, lokasiJaga: get('lokasiJaga'), imo: get('imo'), callsign: get('callsign').toUpperCase(), rute: [...form.querySelectorAll('[name=rute]')].map(i => rapi(i.value)) };
 };
 // Tambah / kurangi baris rute tanpa menghilangkan isian lain.
 function ubahRute(fn) { const form = $('.kform'); if (!form) return; const v = bacaKapal(form); fn(v.rute); kapalSheet(form.dataset.id, '', v); }
@@ -1954,6 +1958,8 @@ function simpanKapalForm(form) {
   const err = v.nama.length < 3 ? ['nama', 'Nama kapal minimal 3 huruf.']
     : lain.some(k => k.nama.toLowerCase() === v.nama.toLowerCase()) ? ['nama', `Kapal bernama ${v.nama} sudah ada.`]
     : !v.jenis ? ['jenis', 'Jenis kapal belum diisi.']
+    : v.mulaiJaga && !/^\d{4}-\d{2}-\d{2}$/.test(v.mulaiJaga) ? ['mulaiJaga', 'Tanggal start onboard belum lengkap.']
+    : v.mulaiJaga > ymd(new Date()) ? ['mulaiJaga', 'Tanggal start onboard tidak boleh setelah hari ini.']
     : v.imo && !/^\d{7}$/.test(v.imo) ? ['imo', 'Nomor IMO harus 7 angka.']
     : v.imo && lain.some(k => k.imo === v.imo) ? ['imo', `Nomor IMO ${v.imo} sudah dipakai kapal lain.`]
     : isi.length === 1 ? [`rute-${v.rute.findIndex(x => !x)}`, 'Rute minimal 2 pelabuhan: asal dan tujuan.']

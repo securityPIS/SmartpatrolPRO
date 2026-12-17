@@ -760,3 +760,7 @@ a.rs:active{transform:scale(.98)}
 .wa-link .note-s{flex-basis:100%;margin-top:0}
 .wa-acts{display:flex;gap:8px;flex-wrap:wrap}
 .wa-acts .btn{flex:1}
+/* Data kapal: start onboard & start location */
+.kp-list td small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.kp-lok{display:inline-flex;align-items:flex-start;gap:5px}
+.kp-lok .ic{flex:none;margin-top:3px;color:var(--muted)}
