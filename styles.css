@@ -819,6 +819,22 @@ a.rs:active{transform:scale(.98)}
 .kd-k{display:inline-flex;align-items:center;gap:5px}
 .kd-card.warn .kd-k{color:#ffb347;font-weight:700}
 @media(max-width:480px){.kd-card>.btn{width:100%}}
+/* Pengingat dokumen sounding di bawah kartu Aktivitas kapal: kuning peringatan + strip hazard, ikon berdenyut. */
+.sdg{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;margin:8px 0 0;padding:14px 16px 14px 24px;border-radius:var(--r);background:#ffc93c;color:#1d1300;overflow:hidden;box-shadow:0 0 0 2px #1d1300,0 4px 14px rgba(184,90,0,.28)}
+.sdg::before{content:'';position:absolute;left:0;top:0;bottom:0;width:10px;background:repeating-linear-gradient(-45deg,#1d1300 0 6px,#ffc93c 6px 12px)}
+.sdg-i{position:relative;width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:50%;background:#1d1300;color:#ffc93c}
+.sdg-i::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:2.5px solid #1d1300;animation:sdgPulse 1.8s var(--ease-out) infinite}
+@keyframes sdgPulse{from{opacity:.75;transform:scale(.92)}to{opacity:0;transform:scale(1.45)}}
+.sdg-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sdg-t small{display:inline-flex;align-items:center;gap:5px;font:800 12.5px/1.2 var(--font);letter-spacing:.08em;text-transform:uppercase}
+.sdg-t b{font:800 21px/1.15 var(--head)}
+.sdg-t>span{font-size:13.5px;font-weight:600;opacity:.8}
+.sdg-w{white-space:nowrap}
+.sdg-t strong{margin-top:4px;font:800 19px/1.2 var(--head)}
+.btn.sdg-b{background:#1d1300;color:#ffc93c;border-color:#1d1300;gap:4px}
+@media(hover:hover) and (pointer:fine){.btn.sdg-b:hover{background:#3a2a00}}
+@media(max-width:480px){.sdg>.btn{width:100%}}
+.pill.sdgp{background:#ffc93c;color:#1d1300;box-shadow:inset 0 0 0 1.5px #1d1300}
 .btn.onband{color:#fff;border-color:rgba(255,255,255,.45);background:transparent}
 .btn.onband2{background:#fff;color:var(--band);border-color:#fff}
 .kd-now{flex-wrap:wrap}
