@@ -827,10 +827,9 @@ const sdgTunggu = reps => reps.filter(r => r.type === 'aktivitas' && SDG_AKT.inc
 function sdgBadge(reps, c) {
   return sdgTunggu(reps).map(r => {
     const x = r.data.selesai, A = AKT[r.akt];
-    return `<section class="sdg" aria-label="Pengingat dokumen sounding ${esc(A.nama)}"><span class="sdg-i">${ic('ruler', 24)}</span>
-<div class="sdg-t"><small>${ic('alert', 14)} Dokumen sounding</small><b>Tercatat selesai ${esc(A.nama)} <span class="sdg-w">${tgl(x.at)} ${hm(x.at)}</span></b>${x.petugasNama ? `<span>Dicatat oleh ${esc(x.petugasNama)}</span>` : ''}
-<strong>${c.ro ? 'Petugas menjawab dokumen sounding belum ada.' : 'Sudah ada dokumen sounding?'}</strong></div>
-${c.ro ? '' : `<button type="button" class="btn sdg-b" data-act="sdgSudah" data-id="${esc(r.id)}">Sudah${ic('chev', 18)}</button>`}</section>`;
+    return `<section class="sdg" aria-label="Pengingat dokumen sounding ${esc(A.nama)}"${x.petugasNama ? ` title="Dicatat oleh ${esc(x.petugasNama)}"` : ''}><span class="sdg-i">${ic('ruler', 18)}</span>
+<div class="sdg-t"><b>Tercatat selesai ${esc(A.nama)} <span class="sdg-w">${tgl(x.at)} ${hm(x.at)}</span></b><small>${c.ro ? 'Petugas menjawab: dokumen sounding belum ada' : 'Sudah ada dokumen sounding?'}</small></div>
+${c.ro ? '' : `<button type="button" class="btn sm sdg-b" data-act="sdgSudah" data-id="${esc(r.id)}">Sudah${ic('chev', 16)}</button>`}</section>`;
   }).join('');
 }
 const sdgPill = r => `<span class="pill sdgp" title="Tercatat selesai ${esc(AKT[r.akt].nama)} ${tgl(r.data.selesai.at)} ${hm(r.data.selesai.at)}; dokumen sounding belum ada">${ic('ruler', 14)}Sounding ${esc(AKT[r.akt].nama)} belum</span>`;
