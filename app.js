@@ -2375,7 +2375,7 @@ function dataHarian(kid, tg) {
     else ev.push({ at: a.toISOString(), t: `${nm} berlangsung sejak ${tgl(m.at)} ${hm(m.at)}${m.lokasi ? ` di ${m.lokasi}` : ''}.`, p: '' });
     if (x && di(x.at)) ev.push({ at: x.at, t: `${nm} selesai, durasi ${durHari(new Date(x.at) - new Date(m.at))}${x.segel ? `, segel ${x.segel}` : ''}.`, p: x.petugasNama || '' });
   });
-  lain.forEach(r => ev.push({ at: r.createdAt, p: r.petugasNama, t: r.type === 'sounding' ? `Sounding tahap ${r.data.tahap || '-'}${r.data.rows?.length ? `, ${r.data.rows.length} titik` : ''}.`
+  lain.forEach(r => ev.push({ at: r.createdAt, p: r.petugasNama, t: r.type === 'sounding' ? `Pengawasan saat sounding tahap ${r.data.tahap || '-'}${r.data.rows?.length ? `, ${r.data.rows.length} titik` : ''}.`
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} kepada ${r.data.ke || '-'}: ${r.data.perihal || '-'}.` : `Dokumen ${r.data.jenis || '-'}${nomorDok(r.data.no)} diunggah.` }));
   ev.sort((x, y) => new Date(x.at) - new Date(y.at));
 
