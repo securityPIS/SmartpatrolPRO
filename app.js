@@ -2217,16 +2217,19 @@ async function muatRentang(a, b) {
   if (arsip.gagal === `${a}_${b}` && arsip.err) throw new Error(arsip.err);
 }
 // Lembar WhatsApp. wa.gen menandai pembuatan PDF terbaru supaya hasil lama yang terlambat tidak dipakai.
-const wa = { tg: '', key: 'pagi', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
-const waNama = () => `laporan-pengamanan_${wa.tg}_shift${nomorShift(wa.key)}.pdf`;
-function waBuka() { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
+// Format PDF: 'standar' = PDF satu shift; 'domker' = Laporan Harian semua kapal onboard pada tanggal itu (satu PDF). Pilihan diingat di HP ini.
+const wa = { tg: '', key: 'pagi', format: 'standar', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
+const waNama = () => (wa.format === 'domker' ? `laporan-harian-domker_${wa.tg}.pdf` : `laporan-pengamanan_${wa.tg}_shift${nomorShift(wa.key)}.pdf`);
+function waBuka() { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, format: LS.get('waFormat', 'standar') === 'domker' ? 'domker' : 'standar', ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
 function waSheet() {
   const m = $('#menu'), hariIni = ymd(new Date()), link = waGrup(), share = !!navigator.canShare;
+  const formatB = (f, l, ket) => `<button type="button" class="chip" data-act="waFormat" data-f="${f}" aria-pressed="${wa.format === f}">${l} <small>${ket}</small></button>`;
   const shiftB = k => `<button type="button" class="chip" data-act="waShift" data-k="${k}" aria-pressed="${wa.key === k}">${SLOTS[k].label} <small>${win(slotInfo(k, wa.tg || hariIni))}</small></button>`;
   m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Kirim laporan ke WhatsApp</b><small>Satu shift ∙ PDF + teks pesan</small></div>
 <div class="wa-f">
 <div class="wa-row"><label class="lp-fl"><span>Tanggal</span><input id="waTgl" type="date" value="${wa.tg}" max="${hariIni}"></label>
 <div class="lp-fl"><span>Shift</span><div class="chips wa-sh">${shiftB('pagi')}${shiftB('malam')}</div></div></div>
+<div class="lp-fl"><span>Format PDF</span><div class="chips wa-fm">${formatB('standar', 'Standar', 'satu shift')}${formatB('domker', 'Format DOMKER', 'Laporan Harian semua kapal')}</div></div>
 <label class="lp-fl"><span>Teks pesan (bisa diubah sebelum dikirim)</span><textarea id="waTeks" rows="12" spellcheck="false">${esc(wa.teks)}</textarea></label>
 <p class="wa-st" id="waSt" role="status">${waStatus()}</p>
 <div class="wa-link">${wa.ubahLink ? `<label class="lp-fl"><span>Link grup WhatsApp</span><input id="waLinkIn" type="url" inputmode="url" placeholder="https://chat.whatsapp.com/…" value="${esc(link)}" autocomplete="off"></label><div class="wa-la"><button type="button" class="btn sm primary" data-act="waSimpanLink">Simpan link</button>${link ? '<button type="button" class="btn sm ghost" data-act="waBatalLink">Batal</button>' : ''}</div><small class="note-s">${CLOUD ? 'Tersimpan di server dan hanya terlihat oleh supervisor.' : 'Prototipe: tersimpan di perangkat ini saja.'}</small>`
@@ -2238,7 +2241,7 @@ function waSheet() {
 <button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
   if (!m.open) m.showModal();
 }
-const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}…`);
+const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Harian semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}`}…`);
 // Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
 function waSegar() {
   const st = $('#waSt'); if (st) st.innerHTML = waStatus();
@@ -2254,7 +2257,7 @@ async function waSiapkan() {
     if (g !== wa.gen) return;
     const d = dataShift(wa.tg, wa.key); wa.teks = teksWa(d);
     const t = $('#waTeks'); if (t) t.value = wa.teks;
-    const pdf = await pdfShift(d);
+    const pdf = wa.format === 'domker' ? await pdfHarianSemua(wa.tg) : await pdfShift(d);
     if (g !== wa.gen) return;
     wa.pdf = pdf;
   } catch (e) { if (g !== wa.gen) return; console.warn('Laporan WhatsApp gagal disiapkan', e); wa.err = String(e?.message || e).slice(0, 160); }
@@ -2302,13 +2305,13 @@ const jamLH = (at, tg) => (ymd(new Date(at)) === tg ? hm(at) : `${tgl(at)} ${hm(
 const nomorDok = no => (no ? ` No. ${no}` : '');
 const titik_ = t => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 const FOTO_LH = 4;
-// Foto diperkecil (sisi terpanjang 560 px, JPEG) sebelum masuk PDF supaya ukuran berkas tetap kecil.
-async function fotoKecil(src, maks = 560) {
+// Foto diperkecil (sisi terpanjang 480 px, JPEG) sebelum masuk PDF supaya ukuran berkas tetap kecil, juga untuk PDF semua kapal.
+async function fotoKecil(src, maks = 480) {
   const bmp = await createImageBitmap(await (await fetch(src)).blob());
   const z = Math.min(1, maks / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
   c.width = Math.round(bmp.width * z); c.height = Math.round(bmp.height * z);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
-  return { data: c.toDataURL('image/jpeg', 0.75), w: c.width, h: c.height };
+  return { data: c.toDataURL('image/jpeg', 0.72), w: c.width, h: c.height };
 }
 function dataHarian(kid, tg) {
   const k = kapalLap(kid), kAktif = KAPAL.find(x => x.id === kid), now = new Date();
@@ -2389,6 +2392,7 @@ function dataHarian(kid, tg) {
   if (dok.length) dok.push('Foto dan berkas asli tersimpan di aplikasi SmartPatrol OPR.');
 
   // Foto dokumentasi: dari temuan patroli lalu kejadian aktivitas, bergiliran antar temuan, maksimal FOTO_LH.
+  // Bila tidak ada foto temuan, diisi foto patroli (lihat di bawah).
   const sumber = [];
   shift.forEach(s => (s.st.rep?.data.titik || []).forEach(t => { if (temuanTitik(t).length || t.status === 'temuan') sumber.push({ r: s.st.rep, nama: t.nama, fs: t.foto || [] }); }));
   akt.forEach(r => { const x = r.data.selesai; if (x?.kejadian === 'ya' && di(x.at)) sumber.push({ r, nama: aktNama(r), fs: x.foto || [] }); });
@@ -2397,14 +2401,22 @@ function dataHarian(kid, tg) {
     const f = x.fs[i]; if (!f || foto.length >= FOTO_LH || f.type === 'application/pdf') return;
     foto.push({ f, label: `${x.nama}${f.at ? ` · ${jamLH(f.at, tg)}` : ''}` }); fotoRecs.add(x.r);
   });
+  // Tanpa foto temuan: foto patroli, satu per titik, dipilih merata sepanjang hari supaya Shift 1 dan Shift 2 terwakili.
+  if (!foto.length) {
+    const pt = shift.flatMap(s => (s.st.rep?.data.titik || []).map(t => ({ r: s.st.rep, nama: t.nama, f: (t.foto || []).find(f => f.type !== 'application/pdf') })))
+      .filter(x => x.f).sort((x, y) => (x.f.at || '').localeCompare(y.f.at || ''));
+    const n = Math.min(FOTO_LH, pt.length);
+    for (let i = 0; i < n; i++) { const x = pt[Math.floor((i * pt.length) / n)]; foto.push({ f: x.f, label: `${x.nama}${x.f.at ? ` · ${jamLH(x.f.at, tg)}` : ''}` }); fotoRecs.add(x.r); }
+  }
   foto.sort((x, y) => (x.f.at || '').localeCompare(y.f.at || '')); // tampil urut jam
 
   return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs] };
 }
-async function pdfHarian(kid, tg) {
-  await muatRentang(geserHari(tg, -7), tg);
-  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), now = new Date(), d = dataHarian(kid, tg);
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+// Satu kapal ditulis ke doc, mulai di halaman baru bila baru = true. Hasil: halaman awal dan akhir kapal ini (untuk nomor halaman).
+async function tulisHarian(doc, autoTable, logo, kid, tg, now, baru) {
+  if (baru) doc.addPage();
+  const awal = doc.getNumberOfPages(), d = dataHarian(kid, tg);
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
   const NAVY = [11, 31, 75], MUTED = [78, 92, 116], BAD = [232, 64, 28], INK = [10, 22, 48], GARIS = [190, 198, 212];
   // Kop biru tua dengan logo putih, sama dengan PDF lainnya.
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 32, 'F'); doc.setFont('helvetica', 'bold');
@@ -2457,7 +2469,7 @@ async function pdfHarian(kid, tg) {
       const lebar = (c.cell.width - 2 * PAD - (FOTO_LH - 1) * JARAK) / FOTO_LH, y0 = c.cell.y + c.cell.height - PAD - KET - KOTAK;
       img.forEach((g, i) => {
         const x0 = c.cell.x + PAD + i * (lebar + JARAK), z = Math.min(lebar / g.w, KOTAK / g.h), w = g.w * z, h = g.h * z;
-        doc.addImage(g.data, 'JPEG', x0 + (lebar - w) / 2, y0 + (KOTAK - h) / 2, w, h, `foto${i}`);
+        doc.addImage(g.data, 'JPEG', x0 + (lebar - w) / 2, y0 + (KOTAK - h) / 2, w, h, `foto-${kid}-${tg}-${i}`); // alias unik per kapal
         doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...MUTED);
         doc.text(doc.splitTextToSize(pdfT(g.label), lebar)[0], x0 + lebar / 2, y0 + KOTAK + 2.8, { align: 'center' });
       });
@@ -2471,14 +2483,34 @@ async function pdfHarian(kid, tg) {
     body: ttd.map((p, i) => [i + 1, pdfT(p.nama), pdfT(p.ket), '']),
     headStyles: { ...gaya.headStyles, halign: 'center' }, bodyStyles: { minCellHeight: tinggiBaris, valign: 'middle' },
     columnStyles: { 0: { cellWidth: 12, halign: 'center' }, 3: { cellWidth: 48 } } });
-
-  const total = doc.getNumberOfPages();
-  for (let i = 1; i <= total; i++) {
-    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  return { awal, akhir: doc.getNumberOfPages(), d };
+}
+// Kaki halaman. Nomor halaman dihitung per kapal (PDF semua kapal: tiap kapal mulai dari Halaman 1).
+function kakiHarian(doc, bagian) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  bagian.forEach(({ awal, akhir }) => { for (let i = awal; i <= akhir; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(78, 92, 116);
     doc.text('Laporan ini dihasilkan dari aplikasi SMARTPATROL langsung tanpa proses editing manual', M, H - 6);
-    doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
-  }
-  doc.save(`laporan-harian_${d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`);
+    doc.text(`Halaman ${i - awal + 1} dari ${akhir - awal + 1}`, W - M, H - 6, { align: 'right' });
+  } });
+}
+async function pdfHarian(kid, tg) {
+  await muatRentang(geserHari(tg, -7), tg);
+  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const b = await tulisHarian(doc, autoTable, logo, kid, tg, new Date(), false);
+  kakiHarian(doc, [b]);
+  doc.save(`laporan-harian_${b.d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`);
+}
+// Format DOMKER untuk WhatsApp: Laporan Harian semua kapal yang sudah onboard pada tanggal itu, satu PDF, tiap kapal mulai di
+// halaman baru. Kapal yang belum onboard dilewati (tidak ada petugas dan laporannya).
+const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => wajibShift(k, slotInfo(key, tg))));
+async function pdfHarianSemua(tg) {
+  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' }), now = new Date();
+  const ks = kapalHarian(tg); if (!ks.length) throw new Error('Belum ada kapal onboard pada tanggal ini.');
+  const bagian = [];
+  for (const k of ks) bagian.push(await tulisHarian(doc, autoTable, logo, k.id, tg, now, bagian.length > 0));
+  kakiHarian(doc, bagian);
+  return { blob: doc.output('blob'), halaman: doc.getNumberOfPages(), kapal: ks.length };
 }
 async function unduhHarian(btn) {
   const { k: kid, d: tg } = btn.dataset, label = btn.innerHTML;
@@ -3172,6 +3204,7 @@ const ACT = {
   lpPdf: el => unduhPdf(el),
   // Laporan satu shift ke WhatsApp
   waBuka,
+  waFormat: el => { wa.format = el.dataset.f; LS.set('waFormat', wa.format); document.querySelectorAll('.wa-fm .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === wa.format)); waSiapkan(); waSegar(); },
   waShift: el => { wa.key = el.dataset.k; document.querySelectorAll('.wa-sh .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === wa.key)); waSiapkan(); waSegar(); },
   waUbahLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = true; waSheet(); $('#waLinkIn')?.focus(); },
   waBatalLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = false; waSheet(); },
