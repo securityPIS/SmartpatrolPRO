@@ -2152,8 +2152,8 @@ function barisAkt(x, tg) {
     return nama;
   });
 }
-// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum patroli, atau Belum onboard.
-const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum patroli');
+// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum selesai patroli, atau Belum onboard.
+const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum selesai patroli');
 function teksWa(d) {
   const L = [`*LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN TANGGAL ${tglWa(d.tg)} shift ${nomorShift(d.key)}*`, '', '*Patroli Rutin*', ''];
   d.patroli.forEach((x, i) => L.push(`${i + 1}. ${x.k.nama} - ${stWa(x)}${x.tem ? ` - ${x.tem} temuan` : ''}`));
@@ -2169,13 +2169,18 @@ function teksWa(d) {
 }
 // PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
 async function pdfShift(d) {
-  const { jsPDF, autoTable } = await muatPdf(), now = new Date();
+  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), now = new Date();
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
   const NAVY = [11, 31, 75], MUTED = [78, 92, 116], OK = [10, 127, 90], BAD = [232, 64, 28], WARN = [184, 90, 0];
   const lbl = `${SLOTS[d.key].label} (${win(d.si)})`;
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 34, 'F');
   doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR', M, 10);
-  doc.setTextColor(255, 255, 255); doc.setFontSize(14.5); doc.text('LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN', M, 18.5);
+  // Logo putih di pojok kanan atas (sama dengan PDF Laporan). Halaman tegak lebih sempit: judul dikecilkan bila tidak muat di sebelah logo.
+  const lh = 11, lw = lh * LOGO_PDF.rasio, judul = 'LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN';
+  if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh);
+  let fs = 14.5; doc.setFontSize(fs);
+  while (logo && fs > 10 && doc.getTextWidth(judul) > W - 2 * M - lw - 5) doc.setFontSize(fs -= 0.5);
+  doc.setTextColor(255, 255, 255); doc.text(judul, M, 18.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(200, 214, 240);
   doc.text(pdfT(`${tglPanjang(fromYmd(d.tg))} · ${lbl}`), M, 26);
   doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 26, { align: 'right' });
