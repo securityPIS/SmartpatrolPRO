@@ -2301,6 +2301,15 @@ async function simpanSprin(v) {
 const jamLH = (at, tg) => (ymd(new Date(at)) === tg ? hm(at) : `${tgl(at)} ${hm(at)}`);
 const nomorDok = no => (no ? ` No. ${no}` : '');
 const titik_ = t => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
+const FOTO_LH = 4;
+// Foto diperkecil (sisi terpanjang 560 px, JPEG) sebelum masuk PDF supaya ukuran berkas tetap kecil.
+async function fotoKecil(src, maks = 560) {
+  const bmp = await createImageBitmap(await (await fetch(src)).blob());
+  const z = Math.min(1, maks / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * z); c.height = Math.round(bmp.height * z);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  return { data: c.toDataURL('image/jpeg', 0.75), w: c.width, h: c.height };
+}
 function dataHarian(kid, tg) {
   const k = kapalLap(kid), kAktif = KAPAL.find(x => x.id === kid), now = new Date();
   const a = slotInfo('pagi', tg).start, b = slotInfo('malam', tg).end, di = at => { const x = new Date(at); return x >= a && x < b; };
@@ -2350,8 +2359,14 @@ function dataHarian(kid, tg) {
 
   // Deskripsi kegiatan: urut jam.
   const ev = [], ket = o => Object.entries(o).filter(([, v]) => v).map(([l, v]) => `${l} ${v}`).join(', ');
-  shift.forEach(s => { const r = s.st.rep; if (!r) return; const tt = r.data.titik || [], n = tt.reduce((a2, t) => a2 + (temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0)), 0);
-    ev.push({ at: r.createdAt, t: `Patroli rutin ${s.label}: ${tt.length} titik diperiksa, ${n ? `${n} temuan` : 'semua aman'}.`, p: r.petugasNama }); });
+  // Patroli rutin: satu titik satu baris. Jam titik = foto pertama di titik itu (foto langsung dari kamera, berjam);
+  // tanpa foto berjam: jam temuan, lalu jam laporan dikirim.
+  shift.forEach(s => { const r = s.st.rep; if (!r) return;
+    (r.data.titik || []).forEach(t => {
+      const jam = [...(t.foto || []).map(f => f.at), ...temuanTitik(t).map(x => x.kapan && new Date(x.kapan).toISOString())].filter(Boolean).sort()[0] || r.createdAt;
+      const tem = temuanTitik(t).length || t.status === 'temuan';
+      ev.push({ at: jam, t: `Patroli ke ${t.nama} kondisi ${tem ? 'ada temuan' : t.status === 'aman' ? 'aman' : 'belum lengkap'}`, p: r.petugasNama, tem });
+    }); });
   akt.forEach(r => {
     const m = r.data.mulai, x = r.data.selesai, nm = aktNama(r);
     const rinci = ket({ 'posisi': m.posisi === 'STS' ? `STS dengan ${m.mitra || '-'}` : m.posisi, 'muatan': m.muatan, 'voyage': m.voyage, 'BBM': m.bbm, 'pemasok': m.pemasok, 'segel': m.segel });
@@ -2372,7 +2387,18 @@ function dataHarian(kid, tg) {
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).` : `${r.data.jenis || 'Dokumen'}${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).`));
   if (dok.length) dok.push('Foto dan berkas asli tersimpan di aplikasi SmartPatrol OPR.');
 
-  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel };
+  // Foto dokumentasi: dari temuan patroli lalu kejadian aktivitas, bergiliran antar temuan, maksimal FOTO_LH.
+  const sumber = [];
+  shift.forEach(s => (s.st.rep?.data.titik || []).forEach(t => { if (temuanTitik(t).length || t.status === 'temuan') sumber.push({ r: s.st.rep, nama: t.nama, fs: t.foto || [] }); }));
+  akt.forEach(r => { const x = r.data.selesai; if (x?.kejadian === 'ya' && di(x.at)) sumber.push({ r, nama: aktNama(r), fs: x.foto || [] }); });
+  const foto = [], fotoRecs = new Set();
+  for (let i = 0; foto.length < FOTO_LH && sumber.some(x => x.fs.length > i); i++) sumber.forEach(x => {
+    const f = x.fs[i]; if (!f || foto.length >= FOTO_LH || f.type === 'application/pdf') return;
+    foto.push({ f, label: `${x.nama}${f.at ? ` · ${jamLH(f.at, tg)}` : ''}` }); fotoRecs.add(x.r);
+  });
+  foto.sort((x, y) => (x.f.at || '').localeCompare(y.f.at || '')); // tampil urut jam
+
+  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs] };
 }
 async function pdfHarian(kid, tg) {
   await muatRentang(geserHari(tg, -7), tg);
@@ -2380,23 +2406,22 @@ async function pdfHarian(kid, tg) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
   const NAVY = [11, 31, 75], MUTED = [78, 92, 116], BAD = [232, 64, 28], INK = [10, 22, 48], GARIS = [190, 198, 212];
   // Kop biru tua dengan logo putih, sama dengan PDF lainnya.
-  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 35, 'F');
-  doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR · LAPORAN HARIAN', M, 10);
+  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 32, 'F'); doc.setFont('helvetica', 'bold');
   const lh = 11, lw = lh * LOGO_PDF.rasio;
-  if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh, 'logo', LOGO_PDF.kompresi);
+  if (logo) doc.addImage(logo, 'PNG', W - M - lw, 6.5, lw, lh, 'logo', LOGO_PDF.kompresi);
   let fs = 12.5; doc.setFontSize(fs);
   while (fs > 9 && Math.max(...JUDUL_LH.map(t => doc.getTextWidth(t))) > W - 2 * M - (logo ? lw + 5 : 0)) doc.setFontSize(fs -= 0.5);
-  doc.setTextColor(255, 255, 255); doc.text(JUDUL_LH[0], M, 17.5); doc.text(JUDUL_LH[1], M, 23);
+  doc.setTextColor(255, 255, 255); doc.text(JUDUL_LH[0], M, 13); doc.text(JUDUL_LH[1], M, 18.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(200, 214, 240);
-  doc.text(pdfT(`${d.k.nama} · ${tglPanjang(fromYmd(tg))}`), M, 30);
-  doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 30, { align: 'right' });
+  doc.text(pdfT(`${d.k.nama} · ${tglPanjang(fromYmd(tg))}`), M, 26.5);
+  doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 26.5, { align: 'right' });
 
   const judul = (y, t) => { if (y > H - 40) { doc.addPage(); y = 18; } doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, y); return y + 2.5; };
   const gaya = { theme: 'grid', margin: { left: M, right: M, top: 16, bottom: 14 }, styles: { fontSize: 9, cellPadding: 1.6, valign: 'top', lineColor: GARIS, lineWidth: 0.2, textColor: INK, overflow: 'linebreak' }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
   const daftar = xs => xs.map((t, i) => (xs.length > 1 ? `${i + 1}. ${t}` : t)).join('\n');
   const s1 = slotInfo('pagi', tg), s2 = slotInfo('malam', tg);
 
-  let y = judul(43, 'Informasi Umum');
+  let y = judul(40, 'Informasi Umum');
   autoTable(doc, { ...gaya, startY: y,
     body: [
       ['Nama Kapal', `${d.k.nama}${d.k.jenis ? ` (${d.k.jenis})` : ''}`],
@@ -2414,13 +2439,28 @@ async function pdfHarian(kid, tg) {
 
   y = judul(doc.lastAutoTable.finalY + 7.5, 'Deskripsi Kegiatan');
   autoTable(doc, { ...gaya, startY: y, head: [['Jam', 'Kegiatan', 'Petugas']],
-    body: d.ev.length ? d.ev.map(e => [jamLH(e.at, tg), pdfT(e.t), pdfT(e.p || '-')]) : [[{ content: 'Tidak ada kegiatan tercatat.', colSpan: 3, styles: { textColor: MUTED, fontStyle: 'italic' } }]],
+    body: d.ev.length ? d.ev.map(e => [jamLH(e.at, tg), { content: pdfT(e.t), styles: e.tem ? { textColor: BAD } : {} }, pdfT(e.p || '-')]) : [[{ content: 'Tidak ada kegiatan tercatat.', colSpan: 3, styles: { textColor: MUTED, fontStyle: 'italic' } }]],
     columnStyles: { 0: { cellWidth: 24 }, 2: { cellWidth: 46 } } });
 
+  // Foto temuan (maksimal 4) diperkecil dan digambar berjajar di bagian bawah kotak Dokumentasi, dengan keterangan titik dan jam.
+  if (CLOUD && d.fotoRecs.length) await isiSrc(sbS, d.fotoRecs).catch(e => console.warn('Tautan foto gagal dibuat', e));
+  const img = (await Promise.all(d.foto.map(x => (x.f.src ? fotoKecil(x.f.src).then(o => ({ ...o, label: x.label }), () => null) : null)))).filter(Boolean);
+  const PAD = 1.6, KOTAK = 30, KET = 3.6, JARAK = 2.5;
   y = judul(doc.lastAutoTable.finalY + 7.5, 'Tindak Lanjut & Dokumentasi');
-  autoTable(doc, { ...gaya, startY: y,
+  autoTable(doc, { ...gaya, startY: y, rowPageBreak: 'avoid',
     body: [['Tindak lanjut temuan', pdfT(d.tindak.length ? daftar(d.tindak) : 'Tidak ada temuan yang memerlukan tindak lanjut.')], ['Dokumentasi', pdfT(d.dok.length ? daftar(d.dok) : 'Tidak ada dokumentasi tercatat.')]],
-    columnStyles: { 0: { cellWidth: 62, fillColor: [242, 244, 248], fontStyle: 'bold' } } });
+    columnStyles: { 0: { cellWidth: 62, fillColor: [242, 244, 248], fontStyle: 'bold' } },
+    didParseCell: c => { if (img.length && c.section === 'body' && c.row.index === 1 && c.column.index === 1) c.cell.styles.cellPadding = { top: PAD, right: PAD, left: PAD, bottom: PAD + 2 + KOTAK + KET }; },
+    didDrawCell: c => {
+      if (!img.length || c.section !== 'body' || c.row.index !== 1 || c.column.index !== 1) return;
+      const lebar = (c.cell.width - 2 * PAD - (FOTO_LH - 1) * JARAK) / FOTO_LH, y0 = c.cell.y + c.cell.height - PAD - KET - KOTAK;
+      img.forEach((g, i) => {
+        const x0 = c.cell.x + PAD + i * (lebar + JARAK), z = Math.min(lebar / g.w, KOTAK / g.h), w = g.w * z, h = g.h * z;
+        doc.addImage(g.data, 'JPEG', x0 + (lebar - w) / 2, y0 + (KOTAK - h) / 2, w, h, `foto${i}`);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...MUTED);
+        doc.text(doc.splitTextToSize(pdfT(g.label), lebar)[0], x0 + lebar / 2, y0 + KOTAK + 2.8, { align: 'center' });
+      });
+    } });
 
   // Tabel personel untuk tanda tangan basah setelah dicetak (seperti form: tanpa judul). Tabel tidak dipisah dari kepalanya.
   const ttd = d.personel.length ? d.personel : [{ nama: '', ket: '' }, { nama: '', ket: '' }], tinggiBaris = 11;
@@ -2434,7 +2474,7 @@ async function pdfHarian(kid, tg) {
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-    doc.text(pdfT(`SmartPatrol OPR · Laporan Harian ${d.k.nama} · ${tgl(fromYmd(tg))}`), M, H - 6);
+    doc.text('Laporan ini dihasilkan dari aplikasi SMARTPATROL langsung tanpa proses editing manual', M, H - 6);
     doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
   }
   doc.save(`laporan-harian_${d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`);
