@@ -1969,6 +1969,11 @@ const muatSkrip = src => new Promise((ok, no) => { const sc = document.createEle
 const muatPdf = () => (pdfLib ??= muatSkrip('vendor/jspdf.umd.min.js').then(() => muatSkrip('vendor/jspdf.plugin.autotable.min.js'))
   .then(() => ({ jsPDF: window.jspdf.jsPDF, autoTable: window.autoTable }))
   .catch(e => { pdfLib = null; throw e; }));
+// Logo putih untuk kop PDF (1202 × 360 px). Bila gagal dimuat (mis. tanpa sinyal dan belum tersimpan), PDF dibuat tanpa logo.
+const LOGO_PDF = { src: 'logo-ppn-putih.png', rasio: 1202 / 360 };
+let logoPdf = null;
+const muatLogoPdf = () => (logoPdf ??= fetch(LOGO_PDF.src).then(r => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))).then(readURL)
+  .catch(e => { console.warn('Logo PDF tidak bisa dimuat', e); logoPdf = null; return null; }));
 // Font bawaan PDF hanya mengenal huruf Latin dasar: ganti tanda yang tidak dikenal.
 const pdfT = v => String(v ?? '').replace(/∙/g, '·').replace(/→/g, '->').replace(/[≤]/g, '<=').replace(/[^\x09\x0a\x20-\x7e\xa0-\xff–—‘’“”…•]/g, '');
 // Keterangan singkat satu laporan untuk kolom PDF.
@@ -1996,7 +2001,7 @@ async function unduhPdf(btn) {
     // Mode server: pastikan laporan seluruh rentang sudah termuat.
     await muatRentang(geserHari(f.dari, -7), sampai);
     if (arsip.err) throw new Error(arsip.err);
-    const { jsPDF, autoTable } = await muatPdf(), now = new Date(), g = grupLaporan(f, now);
+    const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), now = new Date(), g = grupLaporan(f, now);
     const reps = g.flatMap(x => x.ships.flatMap(s => s.reps));
     if (!reps.length && !g.length) { toast('Tidak ada laporan di rentang ini.'); return; }
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
@@ -2006,12 +2011,13 @@ async function unduhPdf(btn) {
     // Kop halaman pertama
     doc.setFillColor(...NAVY); doc.rect(0, 0, W, 30, 'F');
     doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR · LAPORAN SUPERVISOR', M, 10);
-    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.text('Laporan Pengamanan Kapal', M, 19);
+    doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.text('Laporan Pengamanan Kapal Operasional', M, 19);
+    if (logo) { const lh = 12; doc.addImage(logo, 'PNG', W - M - lh * LOGO_PDF.rasio, 5, lh * LOGO_PDF.rasio, lh); }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(200, 214, 240); doc.text(pdfT(`Periode: ${periode}`), M, 25.5);
     doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 25.5, { align: 'right' });
     let y = 37;
-    doc.setTextColor(...MUTED); doc.setFontSize(9.5);
-    doc.text(pdfT(saring ? `Saringan: ${saring}` : 'Saringan: semua kapal, semua jenis laporan'), M, y); y += 4;
+    // Baris saringan hanya tampil bila ada saringan aktif.
+    if (saring) { doc.setTextColor(...MUTED); doc.setFontSize(9.5); doc.text(pdfT(`Saringan: ${saring}`), M, y); y += 4; }
     // Ringkasan
     // Jumlah dokumen = semua laporan di halaman Dokumen: sounding, Letter of Protest, dan dokumen lain.
     const nP = reps.filter(r => r.type === 'rutin').length, nT = reps.reduce((a, r) => a + temuanOf(r), 0), nTl = reps.filter(r => r.type === 'rutin' && r.data.terlambat).length;
