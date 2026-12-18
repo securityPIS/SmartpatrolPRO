@@ -776,9 +776,9 @@ a.rs:active{transform:scale(.98)}
 .wa-f{display:flex;flex-direction:column;gap:14px}
 .wa-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px}
 @media(max-width:480px){.wa-row{grid-template-columns:minmax(0,1fr)}}
-.wa-sh,.wa-fm{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.wa-sh .chip,.wa-fm .chip{min-height:44px;padding:4px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
-.wa-sh .chip small,.wa-fm .chip small{font-size:11.5px;font-weight:600;opacity:.75}
+.wa-sh{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wa-sh .chip{min-height:44px;padding:4px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.wa-sh .chip small{font-size:11.5px;font-weight:600;opacity:.75}
 .wa-f textarea{min-height:220px;font-size:14px;line-height:1.45;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
 .wa-st{display:flex;align-items:center;gap:6px;margin:-4px 0 0;font-size:13.5px;color:var(--muted)}
 .wa-st .ic{flex:none}

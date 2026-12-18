@@ -1929,7 +1929,7 @@ ${lpSel('lpStatus', STATUS_LAP, f.status, 'Status')}
 <label class="lp-fl"><span>Cari</span><span class="pg-q">${ic('search', 18)}<input id="lpQ" type="search" placeholder="Petugas, kapal, atau judul" value="${esc(f.q)}" autocomplete="off"></span></label>
 </div></form>`)}
 <div class="pg-bar"><p><span><b>${reps.length}</b> laporan</span><span><b>${nP}</b> patroli</span><span><b>${nT}</b> temuan</span><span><b>${nL}</b> LoP</span><span><b>${g.length}</b> tanggal</span></p>
-<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" title="Kirim laporan satu shift ke grup WhatsApp">${ic('chat', 18)} WhatsApp</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
+<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="standar" title="Kirim laporan satu shift ke grup WhatsApp">${ic('chat', 18)} Laporan Standar</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="domker" title="Kirim Laporan Harian semua kapal ke grup WhatsApp">${ic('chat', 18)} FORMAT DOMKER</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
 ${arsip.err ? `<p class="callout bad lp-err" role="alert">${esc(arsip.err)} <button type="button" class="btn sm ghost" data-act="lpRetry">Coba lagi</button></p>` : arsip.muat && g.length ? `<p class="pg-note">${ic('refresh', 15)} Memuat laporan dari server…</p>` : ''}
 <div class="lp-body">${durasiTabel(f)}${isi}</div>
 ${CLOUD ? '' : '<p class="note">Prototipe: halaman ini hanya berisi laporan yang tersimpan di perangkat ini (tanpa data contoh dashboard).</p>'}`,
@@ -2217,19 +2217,19 @@ async function muatRentang(a, b) {
   if (arsip.gagal === `${a}_${b}` && arsip.err) throw new Error(arsip.err);
 }
 // Lembar WhatsApp. wa.gen menandai pembuatan PDF terbaru supaya hasil lama yang terlambat tidak dipakai.
-// Format PDF: 'standar' = PDF satu shift; 'domker' = Laporan Harian semua kapal onboard pada tanggal itu (satu PDF). Pilihan diingat di HP ini.
+// Format PDF, dari tombol yang ditekan di halaman Laporan: 'standar' = PDF satu shift; 'domker' = Laporan Harian semua kapal
+// onboard pada tanggal itu (satu PDF).
 const wa = { tg: '', key: 'pagi', format: 'standar', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
 const waNama = () => (wa.format === 'domker' ? `laporan-harian-domker_${wa.tg}.pdf` : `laporan-pengamanan_${wa.tg}_shift${nomorShift(wa.key)}.pdf`);
-function waBuka() { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, format: LS.get('waFormat', 'standar') === 'domker' ? 'domker' : 'standar', ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
+function waBuka(el) { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, format: el?.dataset?.f === 'domker' ? 'domker' : 'standar', ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
 function waSheet() {
   const m = $('#menu'), hariIni = ymd(new Date()), link = waGrup(), share = !!navigator.canShare;
-  const formatB = (f, l, ket) => `<button type="button" class="chip" data-act="waFormat" data-f="${f}" aria-pressed="${wa.format === f}">${l} <small>${ket}</small></button>`;
   const shiftB = k => `<button type="button" class="chip" data-act="waShift" data-k="${k}" aria-pressed="${wa.key === k}">${SLOTS[k].label} <small>${win(slotInfo(k, wa.tg || hariIni))}</small></button>`;
-  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>Kirim laporan ke WhatsApp</b><small>Satu shift ∙ PDF + teks pesan</small></div>
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${wa.format === 'domker' ? 'Kirim FORMAT DOMKER ke WhatsApp' : 'Kirim Laporan Standar ke WhatsApp'}</b><small>${wa.format === 'domker' ? 'Laporan Harian semua kapal ∙ PDF + teks pesan' : 'Satu shift ∙ PDF + teks pesan'}</small></div>
 <div class="wa-f">
 <div class="wa-row"><label class="lp-fl"><span>Tanggal</span><input id="waTgl" type="date" value="${wa.tg}" max="${hariIni}"></label>
 <div class="lp-fl"><span>Shift</span><div class="chips wa-sh">${shiftB('pagi')}${shiftB('malam')}</div></div></div>
-<div class="lp-fl"><span>Format PDF</span><div class="chips wa-fm">${formatB('standar', 'Standar', 'satu shift')}${formatB('domker', 'Format DOMKER', 'Laporan Harian semua kapal')}</div></div>
+
 <label class="lp-fl"><span>Teks pesan (bisa diubah sebelum dikirim)</span><textarea id="waTeks" rows="12" spellcheck="false">${esc(wa.teks)}</textarea></label>
 <p class="wa-st" id="waSt" role="status">${waStatus()}</p>
 <div class="wa-link">${wa.ubahLink ? `<label class="lp-fl"><span>Link grup WhatsApp</span><input id="waLinkIn" type="url" inputmode="url" placeholder="https://chat.whatsapp.com/…" value="${esc(link)}" autocomplete="off"></label><div class="wa-la"><button type="button" class="btn sm primary" data-act="waSimpanLink">Simpan link</button>${link ? '<button type="button" class="btn sm ghost" data-act="waBatalLink">Batal</button>' : ''}</div><small class="note-s">${CLOUD ? 'Tersimpan di server dan hanya terlihat oleh supervisor.' : 'Prototipe: tersimpan di perangkat ini saja.'}</small>`
@@ -3204,7 +3204,6 @@ const ACT = {
   lpPdf: el => unduhPdf(el),
   // Laporan satu shift ke WhatsApp
   waBuka,
-  waFormat: el => { wa.format = el.dataset.f; LS.set('waFormat', wa.format); document.querySelectorAll('.wa-fm .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === wa.format)); waSiapkan(); waSegar(); },
   waShift: el => { wa.key = el.dataset.k; document.querySelectorAll('.wa-sh .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === wa.key)); waSiapkan(); waSegar(); },
   waUbahLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = true; waSheet(); $('#waLinkIn')?.focus(); },
   waBatalLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = false; waSheet(); },
