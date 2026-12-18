@@ -1565,8 +1565,9 @@ function riwayatBody(c) {
   return `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>`
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
-      // Laporan Harian (PDF) hari itu: ikon di kanan judul tanggal, hanya untuk hari saat kapal sudah onboard.
-      const pdf = ['pagi', 'malam'].some(key => wajibLap(c.k, slotInfo(key, day))) ? `<button type="button" class="rw-pdf" data-act="lhPdf" data-k="${esc(c.k.id)}" data-d="${day}" aria-label="Unduh Laporan Harian ${tgl(d)} (PDF)" title="Unduh Laporan Harian (PDF)">${ic('pdf', 26)}</button>` : '';
+      // Laporan Harian (PDF) hari itu: ikon di kanan judul tanggal. Muncul setelah Shift 2 hari itu selesai (satu dokumen
+      // mencakup kedua shift), dan hanya untuk hari saat kapal sudah onboard.
+      const pdf = now >= slotInfo('malam', day).end && ['pagi', 'malam'].some(key => wajibLap(c.k, slotInfo(key, day))) ? `<button type="button" class="rw-pdf" data-act="lhPdf" data-k="${esc(c.k.id)}" data-d="${day}" aria-label="Unduh Laporan Harian ${tgl(d)} (PDF)" title="Unduh Laporan Harian (PDF)">${ic('pdf', 26)}</button>` : '';
       return `<section class="rw"><div class="rw-h"${i ? '' : ' style="margin-top:4px"'}><h2 class="sec">${esc(dayLabel(d))}${day === today || dayLabel(d) === 'Kemarin' ? ` <small>${tgl(d)}</small>` : ''}</h2>${pdf}</div>
 <div class="rshift">${shift(day, 'pagi')}${shift(day, 'malam')}</div>
 ${rs.length ? `<div class="list">${rs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Tidak ada laporan di hari ini.</p>'}</section>`;
@@ -1970,7 +1971,8 @@ function vLaporanKapal(tanggal, kid, sub, id) {
 ${KAPAL.some(x => x.id === kid) ? `<p class="meta"><a href="#/armada/${kidE}">Buka ${esc(k.nama)} hari ini (aktivitas, dokumen, riwayat)</a></p>` : ''}`;
   const muat = arsip.muat ? `<p class="callout" style="margin-top:16px">${ic('refresh', 16)} Memuat laporan tanggal ini dari server…</p>` : '';
   // Laporan Harian (PDF) kapal ini pada tanggal ini, beserta nomor Surat Perintah yang tercetak di dalamnya.
-  const harian = `<section class="lh-bar"><button type="button" class="btn sm primary" data-act="lhPdf" data-k="${esc(kid)}" data-d="${tanggal}">${ic('doc', 18)} Unduh Laporan Harian (PDF)</button><span class="lh-sp">Surat Perintah: <b>${esc(sprin() || 'belum diisi')}</b> <button type="button" class="btn sm ghost" data-act="lhSprin">Ubah</button></span></section>`;
+  const akhirS2 = slotInfo('malam', tanggal).end;
+  const harian = `<section class="lh-bar">${now >= akhirS2 ? `<button type="button" class="btn sm primary" data-act="lhPdf" data-k="${esc(kid)}" data-d="${tanggal}">${ic('doc', 18)} Unduh Laporan Harian (PDF)</button>` : `<span class="lh-tunggu">${ic('clock', 16)} Laporan Harian tersedia setelah Shift 2 selesai, ${tgl(akhirS2)} ${hm(akhirS2)}</span>`}<span class="lh-sp">Surat Perintah: <b>${esc(sprin() || 'belum diisi')}</b> <button type="button" class="btn sm ghost" data-act="lhSprin">Ubah</button></span></section>`;
   return { ro: true, back: '#/laporan', right: rotag, title: k.nama, sub: subT, body: beranda({ ...c, bawahHero: harian }) + muat + navTgl };
 }
 function unduhCsv() {
@@ -2516,7 +2518,7 @@ function kakiHarian(doc, bagian) {
 }
 // PDF Laporan Harian yang sudah jadi disimpan di HP (IndexedDB terpisah dari laporan), kunci = kapal|tanggal.
 // Diklik lagi: PDF yang tersimpan langsung dipakai (tanpa sinyal pun bisa), kecuali isinya sudah berubah (lihat sidikHarian).
-// Hanya hari yang sudah selesai (lewat 06.00 esok harinya) yang disimpan; hari yang masih berjalan selalu dibuat baru.
+// Laporan Harian hanya untuk hari yang sudah selesai (Shift 2 berakhir 06.00 esok harinya): ikon/tombolnya baru muncul saat itu.
 const LH_VERSI = 1; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
 const PDF_SIMPAN = 40; // PDF terbanyak yang disimpan; yang tanggalnya paling lama dibuang
 let pdbp;
@@ -2548,8 +2550,10 @@ function unduhBlob(blob, nama) {
 }
 // Satu kapal satu hari. Hasil: 'tersimpan' (PDF lama dipakai) atau 'baru'. o.buat dipanggil sebelum PDF dibuat baru.
 async function pdfHarian(kid, tg, o = {}) {
-  const kunci = `${kid}|${tg}`, selesai = new Date() >= slotInfo('malam', tg).end;
-  if (selesai) { const c = await ambilPdfHarian(kunci); if (c?.blob && c.sidik === sidikHarian(dataHarian(kid, tg))) { unduhBlob(c.blob, c.nama); return 'tersimpan'; } }
+  const kunci = `${kid}|${tg}`, akhir = slotInfo('malam', tg).end;
+  if (new Date() < akhir) throw new Error(`Laporan Harian tersedia setelah Shift 2 selesai (${tgl(akhir)} ${hm(akhir)}).`);
+  const c = await ambilPdfHarian(kunci);
+  if (c?.blob && c.sidik === sidikHarian(dataHarian(kid, tg))) { unduhBlob(c.blob, c.nama); return 'tersimpan'; }
   o.buat?.();
   // Laporan tanggal itu diambil dari server dulu. HP petugas tanpa sinyal: tanggal 3 hari terakhir memakai data di HP
   // (diperbarui otomatis tiap 5 menit); tanggal yang lebih lama ditolak supaya PDF tidak keliru menulis "tidak dilaporkan".
@@ -2564,7 +2568,7 @@ async function pdfHarian(kid, tg, o = {}) {
   const b = await tulisHarian(doc, autoTable, logo, kid, tg, new Date(), false);
   kakiHarian(doc, [b]);
   const blob = doc.output('blob'), nama = `laporan-harian_${b.d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`;
-  if (selesai) await simpanPdfHarian({ kunci, sidik: sidikHarian(b.d), blob, nama, dibuat: new Date().toISOString() });
+  await simpanPdfHarian({ kunci, sidik: sidikHarian(b.d), blob, nama, dibuat: new Date().toISOString() });
   unduhBlob(blob, nama);
   return 'baru';
 }
