@@ -430,6 +430,18 @@ async function tarikLaporan(sb, hari) {
   const since = new Date(Date.now() - hari * 864e5).toISOString();
   const { data, error } = await sb.from('laporan').select('isi, diterima').gte('dibuat', since).order('dibuat', { ascending: false }).limit(2000);
   if (error) throw error;
+  return gabungLaporan(sb, data);
+}
+// HP petugas: laporan kapalnya di sekitar satu tanggal diambil dari server saat Laporan Harian tanggal itu dibuat
+// (7 hari sebelumnya untuk aktivitas yang dimulai lebih awal, sampai 2 hari sesudahnya untuk Shift 2). Disimpan di HP.
+async function tarikHari(kid, tg) {
+  const dari = fromYmd(geserHari(tg, -7)).toISOString(), sampai = fromYmd(geserHari(tg, 2)).toISOString();
+  const { data, error } = await sbP.from('laporan').select('isi, diterima').eq('kapal_id', kid).gte('dibuat', dari).lt('dibuat', sampai).order('dibuat', { ascending: false }).limit(2000);
+  if (error) throw error;
+  return gabungLaporan(sbP, data);
+}
+// Baris laporan dari server digabung dengan salinan di HP: yang sama dilewati, perubahan lokal yang belum terkirim menang.
+async function gabungLaporan(sb, data) {
   const baru = [];
   for (const row of data) {
     const r = { ...row.isi, sync: 'terkirim', serverAt: row.diterima }, lokal = R.find(x => x.id === r.id);
@@ -2417,7 +2429,8 @@ function dataHarian(kid, tg) {
   }
   foto.sort((x, y) => (x.f.at || '').localeCompare(y.f.at || '')); // tampil urut jam
 
-  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs] };
+  const sumberLap = [...shift.map(s => s.st.rep).filter(Boolean), ...akt, ...lain];
+  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs], sumberLap };
 }
 // Satu kapal ditulis ke doc, mulai di halaman baru bila baru = true. Hasil: halaman awal dan akhir kapal ini (untuk nomor halaman).
 async function tulisHarian(doc, autoTable, logo, kid, tg, now, baru) {
@@ -2501,12 +2514,59 @@ function kakiHarian(doc, bagian) {
     doc.text(`Halaman ${i - awal + 1} dari ${akhir - awal + 1}`, W - M, H - 6, { align: 'right' });
   } });
 }
-async function pdfHarian(kid, tg) {
-  await muatRentang(geserHari(tg, -7), tg);
+// PDF Laporan Harian yang sudah jadi disimpan di HP (IndexedDB terpisah dari laporan), kunci = kapal|tanggal.
+// Diklik lagi: PDF yang tersimpan langsung dipakai (tanpa sinyal pun bisa), kecuali isinya sudah berubah (lihat sidikHarian).
+// Hanya hari yang sudah selesai (lewat 06.00 esok harinya) yang disimpan; hari yang masih berjalan selalu dibuat baru.
+const LH_VERSI = 1; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
+const PDF_SIMPAN = 40; // PDF terbanyak yang disimpan; yang tanggalnya paling lama dibuang
+let pdbp;
+const pdfDb = () => (pdbp ??= new Promise((res, rej) => {
+  const r = indexedDB.open(CLOUD ? 'smartpatrol-cloud-pdf' : 'smartpatrol-opr-pdf', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('pdf', { keyPath: 'kunci' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => { pdbp = null; rej(r.error); };
+}));
+const pdfTx = async (mode, fn) => { const d = await pdfDb(); return new Promise((res, rej) => { const t = d.transaction('pdf', mode), q = fn(t.objectStore('pdf')); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); }); };
+const ambilPdfHarian = kunci => pdfTx('readonly', s => s.get(kunci)).catch(() => null);
+async function simpanPdfHarian(x) {
+  try {
+    await pdfTx('readwrite', s => s.put(x));
+    const lama = (await pdfTx('readonly', s => s.getAllKeys())).sort((a, b) => b.split('|')[1].localeCompare(a.split('|')[1])).slice(PDF_SIMPAN);
+    if (lama.length) await pdfTx('readwrite', s => { lama.forEach(k => s.delete(k)); });
+  } catch (e) { console.warn('PDF Laporan Harian tidak tersimpan di HP', e); }
+}
+const hapusPdfHarian = () => pdfTx('readwrite', s => s.clear()).catch(() => {});
+// Sidik isi: berubah bila laporan sumbernya bertambah/berubah, nomor Surat Perintah, personel, atau versi tampilan PDF.
+function sidikHarian(d) {
+  const t = JSON.stringify([LH_VERSI, sprin(), d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort()]);
+  let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16);
+}
+function unduhBlob(blob, nama) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+// Satu kapal satu hari. Hasil: 'tersimpan' (PDF lama dipakai) atau 'baru'. o.buat dipanggil sebelum PDF dibuat baru.
+async function pdfHarian(kid, tg, o = {}) {
+  const kunci = `${kid}|${tg}`, selesai = new Date() >= slotInfo('malam', tg).end;
+  if (selesai) { const c = await ambilPdfHarian(kunci); if (c?.blob && c.sidik === sidikHarian(dataHarian(kid, tg))) { unduhBlob(c.blob, c.nama); return 'tersimpan'; } }
+  o.buat?.();
+  // Laporan tanggal itu diambil dari server dulu. HP petugas tanpa sinyal: tanggal 3 hari terakhir memakai data di HP
+  // (diperbarui otomatis tiap 5 menit); tanggal yang lebih lama ditolak supaya PDF tidak keliru menulis "tidak dilaporkan".
+  if (CLOUD && supOk()) await muatRentang(geserHari(tg, -7), tg);
+  else if (CLOUD) {
+    const baru = tg >= geserHari(ymd(new Date()), -2), perlu = 'Perlu sinyal untuk mengambil laporan tanggal ini dari server. Coba lagi saat ada sinyal.';
+    if (sesiPutus) throw new Error('Sesi login terputus. Masukkan NRP dulu, lalu coba lagi.');
+    if (!online()) { if (!baru) throw new Error(perlu); }
+    else await tarikHari(kid, tg).catch(e => { console.warn('Laporan tanggal ini gagal diambil', e); if (!baru) throw new Error(perlu); });
+  }
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const b = await tulisHarian(doc, autoTable, logo, kid, tg, new Date(), false);
   kakiHarian(doc, [b]);
-  doc.save(`laporan-harian_${b.d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`);
+  const blob = doc.output('blob'), nama = `laporan-harian_${b.d.k.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}_${tg}.pdf`;
+  if (selesai) await simpanPdfHarian({ kunci, sidik: sidikHarian(b.d), blob, nama, dibuat: new Date().toISOString() });
+  unduhBlob(blob, nama);
+  return 'baru';
 }
 // Format DOMKER untuk WhatsApp: Laporan Harian semua kapal yang sudah onboard pada tanggal itu, satu PDF, tiap kapal mulai di
 // halaman baru. Kapal yang belum onboard dilewati (tidak ada petugas dan laporannya).
@@ -2521,8 +2581,8 @@ async function pdfHarianSemua(tg) {
 }
 async function unduhHarian(btn) {
   const { k: kid, d: tg } = btn.dataset, label = btn.innerHTML, ikon = btn.classList.contains('rw-pdf');
-  btn.disabled = true; if (ikon) { btn.classList.add('busy'); toast('Menyiapkan Laporan Harian…'); } else btn.textContent = 'Menyiapkan PDF…';
-  try { await pdfHarian(kid, tg); toast('Laporan Harian diunduh'); }
+  btn.disabled = true; if (ikon) btn.classList.add('busy'); else btn.textContent = 'Menyiapkan PDF…';
+  try { const h = await pdfHarian(kid, tg, { buat: () => { if (ikon) toast('Menyiapkan Laporan Harian…'); } }); toast(h === 'tersimpan' ? 'Laporan Harian dibuka dari simpanan HP' : 'Laporan Harian diunduh'); }
   catch (e) { console.warn('Laporan Harian gagal dibuat', e); toast(String(e?.message || e).slice(0, 160)); }
   finally { if (btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = label; } }
 }
@@ -3010,7 +3070,7 @@ async function keluarSupervisor() {
   await sbS.auth.signOut().catch(() => {});
   supAktif = false; antreAwan.clear(); LS.del('antreAwan'); LS.del('kapalUbahJaga');
   // Data pribadi petugas tidak disimpan di HP setelah supervisor keluar.
-  LS.diam = true; LS.del('dataPetugas'); LS.del('waGrup'); LS.del('sprin'); PETUGAS.length = 0; LS.diam = false;
+  LS.diam = true; LS.del('dataPetugas'); LS.del('waGrup'); LS.del('sprin'); hapusPdfHarian(); PETUGAS.length = 0; LS.diam = false;
   render(); toast('Keluar dari dashboard supervisor');
   tarikMaster().then(render).catch(() => {});
 }
@@ -3148,7 +3208,7 @@ const ACT = {
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
-  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); R = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
+  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); R = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
   // Simpan bagian patroli: isian tetap divalidasi; kalau lengkap, simpan ke draf lalu kembali ke beranda.
   simpanBagian: () => {
     if (new Date() >= slotInfo(F.key, F.tanggal).end) { toast('Waktu shift sudah habis. Laporan tidak bisa disimpan.'); F = null; return go('#/home'); }
