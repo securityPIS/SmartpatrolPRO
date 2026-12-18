@@ -2013,16 +2013,17 @@ async function unduhPdf(btn) {
     doc.setTextColor(...MUTED); doc.setFontSize(9.5);
     doc.text(pdfT(saring ? `Saringan: ${saring}` : 'Saringan: semua kapal, semua jenis laporan'), M, y); y += 4;
     // Ringkasan
-    const nP = reps.filter(r => r.type === 'rutin').length, nT = reps.reduce((a, r) => a + temuanOf(r), 0), nL = reps.filter(r => r.type === 'lop').length, nTl = reps.filter(r => r.type === 'rutin' && r.data.terlambat).length;
-    const nMiss = g.reduce((a, x) => a + x.miss, 0);
+    // Jumlah dokumen = semua laporan di halaman Dokumen: sounding, Letter of Protest, dan dokumen lain.
+    const nP = reps.filter(r => r.type === 'rutin').length, nT = reps.reduce((a, r) => a + temuanOf(r), 0), nTl = reps.filter(r => r.type === 'rutin' && r.data.terlambat).length;
+    const nA = reps.filter(r => r.type === 'aktivitas').length, nD = reps.filter(r => ['sounding', 'lop', 'dokumen'].includes(r.type)).length;
     autoTable(doc, {
       startY: y, margin: { left: M, right: M }, theme: 'grid',
-      head: [['Laporan', 'Patroli rutin', 'Patroli terlambat', 'Temuan', 'Letter of Protest', 'Tanggal', 'Kapal-hari patroli tidak lengkap']],
-      body: [[reps.length, nP, nTl, nT, nL, g.length, nMiss]],
+      head: [['Laporan', 'Patroli rutin', 'Patroli terlambat', 'Aktivitas', 'Temuan', 'Jumlah dokumen']],
+      body: [[reps.length, nP, nTl, nA, nT, nD]],
       styles: { fontSize: 10, halign: 'center', cellPadding: 2.2, lineColor: [214, 220, 230] },
       headStyles: { fillColor: [242, 244, 248], textColor: MUTED, fontStyle: 'bold', fontSize: 8.5 },
       bodyStyles: { fontStyle: 'bold', fontSize: 13, textColor: NAVY },
-      didParseCell: d => { if (d.section === 'body' && [3, 6].includes(d.column.index) && +d.cell.raw > 0) d.cell.styles.textColor = BAD; },
+      didParseCell: d => { if (d.section === 'body' && d.column.index === 4 && +d.cell.raw > 0) d.cell.styles.textColor = BAD; },
     });
     y = doc.lastAutoTable.finalY + 8;
     const dk = !f.jenis || f.jenis === 'aktivitas' ? durasiKondisi({ ...f, sampai }, now) : { rows: [] };
