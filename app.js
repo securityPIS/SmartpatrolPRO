@@ -1969,8 +1969,9 @@ const muatSkrip = src => new Promise((ok, no) => { const sc = document.createEle
 const muatPdf = () => (pdfLib ??= muatSkrip('vendor/jspdf.umd.min.js').then(() => muatSkrip('vendor/jspdf.plugin.autotable.min.js'))
   .then(() => ({ jsPDF: window.jspdf.jsPDF, autoTable: window.autoTable }))
   .catch(e => { pdfLib = null; throw e; }));
-// Logo putih untuk kop PDF (1202 × 360 px). Bila gagal dimuat (mis. tanpa sinyal dan belum tersimpan), PDF dibuat tanpa logo.
-const LOGO_PDF = { src: 'logo-ppn-putih.png', rasio: 1202 / 360 };
+// Logo putih untuk kop PDF (600 × 180 px). Bila gagal dimuat (mis. tanpa sinyal dan belum tersimpan), PDF dibuat tanpa logo.
+// Gambar dengan transparansi disimpan jsPDF tanpa kompresi kecuali diminta: selalu pakai LOGO_PDF.kompresi (tanpa itu PDF ±1,7 MB).
+const LOGO_PDF = { src: 'logo-ppn-putih.png', rasio: 600 / 180, kompresi: 'FAST' };
 let logoPdf = null;
 const muatLogoPdf = () => (logoPdf ??= fetch(LOGO_PDF.src).then(r => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))).then(readURL)
   .catch(e => { console.warn('Logo PDF tidak bisa dimuat', e); logoPdf = null; return null; }));
@@ -2012,7 +2013,7 @@ async function unduhPdf(btn) {
     doc.setFillColor(...NAVY); doc.rect(0, 0, W, 30, 'F');
     doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR · LAPORAN SUPERVISOR', M, 10);
     doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.text('Laporan Pengamanan Kapal Operasional', M, 19);
-    if (logo) { const lh = 12; doc.addImage(logo, 'PNG', W - M - lh * LOGO_PDF.rasio, 5, lh * LOGO_PDF.rasio, lh); }
+    if (logo) { const lh = 12; doc.addImage(logo, 'PNG', W - M - lh * LOGO_PDF.rasio, 5, lh * LOGO_PDF.rasio, lh, 'logo', LOGO_PDF.kompresi); }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(200, 214, 240); doc.text(pdfT(`Periode: ${periode}`), M, 25.5);
     doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 25.5, { align: 'right' });
     let y = 37;
@@ -2163,7 +2164,7 @@ async function pdfShift(d) {
   doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR', M, 10);
   // Logo putih di pojok kanan atas (sama dengan PDF Laporan). Halaman tegak lebih sempit: judul dikecilkan bila tidak muat di sebelah logo.
   const lh = 11, lw = lh * LOGO_PDF.rasio, judul = JUDUL_WA;
-  if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh);
+  if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh, 'logo', LOGO_PDF.kompresi);
   let fs = 14.5; doc.setFontSize(fs);
   while (logo && fs > 10 && doc.getTextWidth(judul) > W - 2 * M - lw - 5) doc.setFontSize(fs -= 0.5);
   doc.setTextColor(255, 255, 255); doc.text(judul, M, 18.5);
@@ -2227,7 +2228,7 @@ function waSheet() {
     : `<span>${ic('users', 16)} Grup: <b>${esc(link.replace(/^https:\/\//, ''))}</b></span><button type="button" class="btn sm ghost" data-act="waUbahLink">Ubah</button>`}</div>
 <button type="button" class="btn big wa" data-act="waKirim" id="waKirim"${wa.pdf ? '' : ' disabled'}>${ic('chat', 20)}<span>${wa.pdf ? 'Kirim ke WhatsApp' : 'Menyiapkan PDF…'}</span></button>
 <div class="wa-acts"><button type="button" class="btn sm ghost" data-act="waSalin">${ic('copy', 18)} Salin teks</button><button type="button" class="btn sm ghost" data-act="waUnduh" id="waUnduh"${wa.pdf ? '' : ' disabled'}>${ic('load', 18)} Unduh PDF</button></div>
-<small class="note-s">${share ? 'Di HP: pilih <b>WhatsApp</b>, lalu pilih grupnya. Teks juga disalin; tempel bila tidak ikut terkirim.' : 'Di laptop: PDF diunduh, teks disalin, lalu grup WhatsApp dibuka. Tempel teks (Ctrl+V) dan lampirkan PDF-nya.'}</small>
+<small class="note-s">${share ? 'Di HP: pilih <b>WhatsApp</b>, lalu pilih grupnya. Teks dikirim bersama PDF sebagai keterangan; bila kolom keterangan kosong, tempel teks (sudah disalin) di sana sebelum kirim.' : 'Di laptop: PDF diunduh, teks disalin, lalu grup WhatsApp dibuka. <b>Lampirkan PDF dulu</b>, lalu tempel teks (Ctrl+V) di kolom keterangan supaya PDF dan teks jadi satu pesan.'}</small>
 </div>
 <button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
   if (!m.open) m.showModal();
@@ -2266,15 +2267,16 @@ function waKirim() {
   const salin = waSalinTeks().then(() => true, () => false);
   if (navigator.canShare?.({ files: [file] })) {
     navigator.share({ files: [file], text: wa.teks, title: `Laporan ${tglWa(wa.tg)} shift ${nomorShift(wa.key)}` })
-      .then(() => toast('Laporan dibagikan. Bila teks tidak ikut, tempel dari clipboard.'))
+      .then(() => toast('Bila kolom keterangan PDF di WhatsApp kosong, tempel teks (sudah disalin) di sana sebelum kirim.'))
       .catch(e => { if (e?.name !== 'AbortError') { toast('Bagikan gagal. PDF diunduh; kirim manual ke grup.'); waUnduhPdf(); } });
     return;
   }
-  // Laptop: unduh PDF, salin teks, buka grup WhatsApp.
+  // Laptop: unduh PDF, salin teks, buka grup WhatsApp. WhatsApp tidak bisa dilampiri berkas dari aplikasi lain, jadi petugas
+  // melampirkan PDF sendiri lalu menempel teks di kolom keterangannya (PDF dan teks jadi satu pesan).
   waUnduhPdf();
   const link = waGrup();
   if (link) window.open(link, '_blank', 'noopener');
-  salin.then(ok => toast(`${ok ? 'Teks disalin dan PDF diunduh.' : 'PDF diunduh; salin teks dari kotak pesan.'} ${link ? 'Di grup WhatsApp: tempel teks lalu lampirkan PDF.' : 'Isi link grup supaya grupnya terbuka otomatis.'}`));
+  salin.then(ok => toast(`${ok ? 'Teks disalin dan PDF diunduh.' : 'PDF diunduh; salin teks dari kotak pesan.'} ${link ? 'Di grup WhatsApp: lampirkan PDF, lalu tempel teks di kolom keterangan.' : 'Isi link grup supaya grupnya terbuka otomatis.'}`));
 }
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
