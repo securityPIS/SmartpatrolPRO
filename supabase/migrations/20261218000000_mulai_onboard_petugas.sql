@@ -1,4 +1,4 @@
--- Start onboard bisa dicatat petugas dari HP (tombol Mulai onboard, atau otomatis saat laporan pertama).
+-- Start onboard bisa dicatat petugas dari HP (tombol Mulai onboard).
 -- Kapal tanpa start onboard tampil "Belum onboard" di dashboard: belum ada petugas di atas kapal, jadi patrolinya
 -- tidak dihitung sebagai tidak lapor.
 --   mulai_jaga_at   : jam onboard yang dicatat petugas (kosong bila tanggalnya diisi supervisor).
