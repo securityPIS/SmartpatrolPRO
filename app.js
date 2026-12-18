@@ -275,7 +275,7 @@ function onbOtomatis(r) {
   if (catatOnboard({ at: t, lokasi: (r.type === 'rutin' ? r.data?.header?.lokasi : r.data?.mulai?.lokasi) || env?.tempat || '', auto: true })) toast(`Start onboard ${kapal().nama} tercatat otomatis: ${tgl(t)} ${hm(t)}`);
 }
 // Kartu di beranda petugas untuk kapal yang belum onboard.
-const onbKartu = () => `<section class="onb-card"><span class="onb-i">${ic('anchor', 22)}</span><div class="onb-t"><b>Kapal belum onboard</b><small>Tekan <b>Mulai onboard</b> saat Anda sudah naik ke kapal. Sampai itu, supervisor melihat kapal ini sebagai Belum onboard. Laporan pertama Anda juga otomatis mencatatnya.</small></div><button type="button" class="btn sm primary" data-act="onbBuka">${ic('check', 18)} Mulai onboard</button></section>`;
+const onbKartu = () => `<section class="onb-card"><span class="onb-i">${ic('anchor', 22)}</span><div class="onb-t"><b>Kapal belum onboard</b><small>Tekan <b>Mulai onboard</b> saat Anda sudah naik ke kapal. Laporan pertama Anda juga otomatis mencatatnya.</small></div><button type="button" class="btn sm primary" data-act="onbBuka">${ic('check', 18)} Mulai onboard</button></section>`;
 // Lembar Mulai onboard: tanggal, jam (bawaan sekarang), dan lokasi (bawaan dari GPS). v = isian terakhir bila ada kesalahan.
 function onbSheet(err = '', v = null) {
   const k = kapal(), now = new Date(), m = $('#menu'); if (!k) return;
@@ -283,7 +283,7 @@ function onbSheet(err = '', v = null) {
   m.innerHTML = `<div class="grab"></div><form class="onbform" data-form="onb" novalidate>
 <div class="sheet-h"><b>Mulai onboard</b><small>${esc(k.nama)} ∙ ${esc(namaP(me))}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
-<p class="note-s onb-n">Catat kapan petugas mulai berjaga di atas kapal ini. Setelah tersimpan, status kapal di dashboard supervisor berganti dari Belum onboard ke aktivitas kapal, dan patroli mulai dihitung.</p>
+<p class="note-s onb-n">Catat kapan Anda mulai berjaga di atas kapal ini.</p>
 <div class="grid2"><div class="fld"><label class="lbl" for="onb-tgl">Tanggal <b class="req">*</b></label><input id="onb-tgl" name="tgl" type="date" value="${esc(d.tgl)}" min="${geserHari(ymd(now), -31)}" max="${ymd(now)}"></div>
 <div class="fld"><label class="lbl" for="onb-jam">Jam <b class="req">*</b></label><input id="onb-jam" name="jam" type="time" value="${esc(d.jam)}"></div></div>
 <div class="fld"><label class="lbl" for="onb-lok">Lokasi</label><input id="onb-lok" name="lokasi" value="${esc(d.lokasi)}" list="dl-pel" autocomplete="off" placeholder="Pelabuhan / perairan"><small>Terisi dari GPS bila ada; bisa diubah.</small></div>${dl('dl-pel', PELABUHAN)}
@@ -1007,7 +1007,7 @@ function beranda(c) {
   const doneN = cur ? nT : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : jl ? TITIK.filter(T => jl[T.key] === 'aman' || jl[T.key] === 'temuan').length : 0;
   const tutup = ro ? 'Shift ini sudah terlewat dan laporannya tidak dikirim.' : 'Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.';
   const offShift = bebas(si, cur);
-  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${offShift ? `<p class="callout">${ic('anchor', 16)} Kapal belum onboard pada shift ini, jadi patrolinya tidak dihitung tidak lapor.</p>` : lewat ? `<p class="callout">${ic('lock', 16)} ${tutup}</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now, ro ? { det: c.det, jalan: jl } : null)}</div>`;
+  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${offShift ? `<p class="callout">${ic('anchor', 16)} Kapal belum onboard pada shift ini${ro ? ', jadi patrolinya tidak dihitung tidak lapor' : ''}.</p>` : lewat ? `<p class="callout">${ic('lock', 16)} ${tutup}</p>` : ''}<div class="list plist">${patrolList(sel, s.tanggal, cur, now, ro ? { det: c.det, jalan: jl } : null)}</div>`;
   // Tanggal lain (dm): tidak ada "aktivitas berjalan"; aktivitas yang dimulai hari itu ikut di daftar laporan.
   const run = dm ? [] : reps.filter(r => r.type === 'aktivitas' && !r.data.selesai && !AKT_KONDISI.includes(r.akt)).sort(byMulai);
   const today = reps.filter(r => ymd(new Date(r.createdAt)) === hari), tem = today.reduce((n, r) => n + temuanOf(r), 0);
