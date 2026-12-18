@@ -51,7 +51,7 @@ Wajib **https**, supaya GPS, kamera, dan mode offline (service worker) jalan.
 | Peran | Bisa membaca | Bisa mengubah |
 |---|---|---|
 | HP belum lolos NRP | Kapal, checkpoint, penugasan, nama + pangkat petugas | – |
-| Petugas (lolos NRP) | + laporan & foto kapalnya sendiri | Laporannya sendiri; aktivitas di kapalnya (mis. menyelesaikan aktivitas rekan) |
+| Petugas (lolos NRP) | + laporan & foto kapalnya sendiri | Laporannya sendiri; aktivitas di kapalnya (mis. menyelesaikan aktivitas rekan); start onboard kapalnya lewat `mulai_onboard`, hanya bila masih kosong |
 | Supervisor | Semua, termasuk NRP, HP, KTP | Data kapal, petugas, penugasan, checkpoint, tanda temuan selesai |
 | Tanpa login (kunci anon) | Tidak ada | Tidak ada |
 
