@@ -461,13 +461,30 @@ dialog{color:var(--ink)}
 .cpleg span{display:inline-flex;align-items:center;gap:6px}
 .cpleg i{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
 .cpleg .belum{background:rgba(255,255,255,.22)}
-/* Status patroli shift berjalan di kartu kapal */
+/* Kartu kapal: aktivitas kapal (atau Belum onboard) di bawah gambar, jumlah titik patroli X/X di pojok kanan atas */
 .fs-st{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:4px}
 .fs-st small::before{display:none}
-.pst{flex:none;padding:3px 7px;border-radius:5px;font:800 12.5px/1.1 var(--head);font-style:normal;letter-spacing:.02em}
-.pst.belum{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-.pst.jalan{background:#ffb347;color:#3a2200}
-.pst.selesai{background:#1f9d6b;color:#fff}
+.ast{flex:none;padding:3px 7px;border-radius:5px;font:800 12.5px/1.1 var(--head);font-style:normal;letter-spacing:.02em;background:rgba(255,255,255,.14);color:#fff}
+.ast.k-berlayar{background:#1d5fd6}
+.ast.k-jangkar{background:#6b4fd0}
+.ast.k-loading{background:#0a7f5a}
+.ast.k-discharge{background:#b85a00}
+.ast.k-bunker{background:#0e7c8a}
+.ast.none{background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35);color:var(--onband2)}
+.ast.off{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45);color:#fff}
+.fs-n{position:absolute;top:7px;right:8px;z-index:1;padding:2px 6px;border-radius:5px;font:800 13px/1.1 var(--head);font-variant-numeric:tabular-nums;letter-spacing:.02em;background:rgba(255,255,255,.12);color:var(--onband2)}
+.fs-n.jalan{background:#ffb347;color:#3a2200}
+.fs-n.ok{background:#1f9d6b;color:#fff}
+.fs-n.late{background:#ffb347;color:#3a2200}
+.fs.onb-off{border-style:dashed;background:transparent}
+.fs.onb-off svg{opacity:.45}
+.fs.onb-off b{color:var(--onband2)}
+.cpleg .cpn{padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12);color:#fff;font:800 11.5px/1.2 var(--head)}
+.dh-onb{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;max-width:72ch;font-size:15px;color:var(--onband2)}
+.dh-onb .ic{flex:none;margin-top:2px;color:#fff}
+.dh-onb b{color:#fff}
+.dh-onb a{color:#fff;text-underline-offset:3px}
+.pill.off{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--muted)}
 td[data-l="Security level"] small{display:block;margin-top:4px;color:var(--muted);font-size:12.5px}
 /* Kartu kapal & nama kapal di tabel: klik untuk membuka detail kapal (hanya lihat) */
 a.fs{color:inherit;text-decoration:none;transition:transform 160ms var(--ease-out),background-color 150ms ease,border-color 150ms ease}
@@ -872,3 +889,25 @@ a.rs:active{transform:scale(.98)}
 /* Ringkasan laporan lain di beranda: 4 kotak (sounding, LoP, dokumen, temuan) */
 .sumgrid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:520px){.sumgrid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Start onboard: kartu di beranda petugas untuk kapal yang belum onboard, dan tanda Belum onboard di daftar */
+.onb-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;margin:16px 0 0;padding:14px 16px;border-radius:var(--r);background:var(--surface);border:2px dashed var(--ink)}
+.onb-i{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--band);color:#fff}
+.onb-t{flex:1;min-width:200px}
+.onb-t>b{display:block;font:800 20px/1.15 var(--head)}
+.onb-t small{display:block;margin-top:4px;font-size:14px;line-height:1.4;color:var(--muted)}
+.onb-t small b{color:var(--ink)}
+@media(max-width:480px){.onb-card>.btn{width:100%}}
+.onbform .onb-n{margin:-2px 0 14px;font-size:14px;line-height:1.45}
+.slot.off .pill,.rs .pill.off{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--muted)}
+.kp-oleh{color:var(--muted)}
+/* Sebelum kapal onboard: patroli, aktivitas, dan dokumen terkunci (petugas) */
+.pr.kunci{color:var(--muted)}
+.pr.kunci .rt b{color:var(--muted)}
+.btn.kunci{background:var(--surface2);color:var(--muted);border-color:var(--line);cursor:not-allowed;box-shadow:none}
+.kd-card:not(.none) .btn.kunci,.kd-now .btn.kunci{background:rgba(255,255,255,.12);color:var(--onband2);border-color:transparent}
+.doc.kunci{background:var(--surface2);box-shadow:none;color:var(--muted);cursor:not-allowed}
+.doc.kunci b{color:var(--muted)}
+.doc.kunci small{display:inline-flex;align-items:center;gap:5px}
+.callout.kunci-c{display:flex;align-items:center;gap:8px;margin-top:0}
+.callout.kunci-c .ic{flex:none}
+.doc.kunci .ri{opacity:.45}

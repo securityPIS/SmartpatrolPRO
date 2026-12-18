@@ -7,7 +7,13 @@ const KAPAL = [
   ['k13', 'MT Mentari', 'Oil Tanker'], ['k14', 'MT Nirmala', 'Product Tanker'], ['k15', 'MT Pelangi Senja', 'Product Tanker'],
   ['k16', 'MT Rembulan', 'LPG Carrier'], ['k17', 'MT Samudra Biru', 'Oil Tanker'], ['k18', 'MT Tirta Kencana', 'Product Tanker'],
   ['k19', 'MT Utari', 'Oil Tanker'], ['k20', 'MT Wiratama', 'Product Tanker'],
-].map(([id, nama, jenis]) => ({ id, nama, jenis }));
+].map(([id, nama, jenis], i) => {
+  // Contoh start onboard (beberapa hari lalu). Kapal k05, k12, k17, dan k20 sengaja belum onboard.
+  if (['k05', 'k12', 'k17', 'k20'].includes(id)) return { id, nama, jenis };
+  const d = new Date(); d.setDate(d.getDate() - 3 - ((i * 7) % 25));
+  const mulaiJaga = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { id, nama, jenis, mulaiJaga };
+});
 
 const PETUGAS = [
   'Agus Setiawan', 'Rudi Haryanto', 'Dedi Kurniawan', 'Bambang Wijaya', 'Hendra Saputra', 'Yusuf Maulana', 'Andi Pratama', 'Rizky Ramadhan',
