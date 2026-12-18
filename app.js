@@ -2152,11 +2152,17 @@ function barisAkt(x, tg) {
     return nama;
   });
 }
-// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum selesai patroli, atau Belum onboard.
-const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum selesai patroli');
+// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum selesai Patroli, atau Belum onboard.
+const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum selesai Patroli');
+const JUDUL_WA = 'LAPORAN HARIAN PAM KAPAL OPERASIONAL';
+// Penerima laporan WhatsApp, ditulis di bawah judul.
+const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
 function teksWa(d) {
-  const L = [`*LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN TANGGAL ${tglWa(d.tg)} shift ${nomorShift(d.key)}*`, '', '*Patroli Rutin*', ''];
-  d.patroli.forEach((x, i) => L.push(`${i + 1}. ${x.k.nama} - ${stWa(x)}${x.tem ? ` - ${x.tem} temuan` : ''}`));
+  const L = [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
+    `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
+    '', '*Patroli Rutin*', ''];
+  // Kapal yang sudah patroli ditebalkan (*...* = tebal di WhatsApp).
+  d.patroli.forEach((x, i) => { const b = `${i + 1}. ${x.k.nama} - ${stWa(x)}${x.tem ? ` - ${x.tem} temuan` : ''}`; L.push(x.rep ? `*${b}*` : b); });
   if (!d.patroli.length) L.push('-');
   L.push('', `total temuan ${d.tem}`, '', '*Laporan Aktifitas*');
   d.grup.forEach((x, gi) => {
@@ -2176,7 +2182,7 @@ async function pdfShift(d) {
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 34, 'F');
   doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR', M, 10);
   // Logo putih di pojok kanan atas (sama dengan PDF Laporan). Halaman tegak lebih sempit: judul dikecilkan bila tidak muat di sebelah logo.
-  const lh = 11, lw = lh * LOGO_PDF.rasio, judul = 'LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN';
+  const lh = 11, lw = lh * LOGO_PDF.rasio, judul = JUDUL_WA;
   if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh);
   let fs = 14.5; doc.setFontSize(fs);
   while (logo && fs > 10 && doc.getTextWidth(judul) > W - 2 * M - lw - 5) doc.setFontSize(fs -= 0.5);
