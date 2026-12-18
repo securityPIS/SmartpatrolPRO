@@ -2142,9 +2142,11 @@ function barisAkt(x, tg) {
     return nama;
   });
 }
+// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum patroli, atau Belum onboard.
+const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum patroli');
 function teksWa(d) {
   const L = [`*LAPORAN PENGAMANAN KAPAL OPERASIONAL PT PPN TANGGAL ${tglWa(d.tg)} shift ${nomorShift(d.key)}*`, '', '*Patroli Rutin*', ''];
-  d.patroli.forEach((x, i) => L.push(`${i + 1}. ${x.k.nama} - ${x.rep ? 'Selesai' : x.off ? 'Belum onboard' : 'Belum'}${x.tem ? ` - ${x.tem} temuan` : ''}`));
+  d.patroli.forEach((x, i) => L.push(`${i + 1}. ${x.k.nama} - ${stWa(x)}${x.tem ? ` - ${x.tem} temuan` : ''}`));
   if (!d.patroli.length) L.push('-');
   L.push('', `total temuan ${d.tem}`, '', '*Laporan Aktifitas*');
   d.grup.forEach((x, gi) => {
@@ -2170,11 +2172,11 @@ async function pdfShift(d) {
   const sel = d.patroli.filter(x => x.rep).length, nOn = d.patroli.filter(x => !x.off).length, nOff = d.patroli.length - nOn;
   const sub = (y, t) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, y); return y + 2.5; };
   const gaya = { theme: 'grid', margin: { left: M, right: M, top: 14, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: 1.8, valign: 'top', lineColor: [214, 220, 230], textColor: [10, 22, 48] }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
-  let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard selesai${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
+  let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard sudah patroli${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
   autoTable(doc, { ...gaya, startY: y,
     head: [['No', 'Kapal', 'Status', 'Jam lapor', 'Petugas', 'Temuan']],
-    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), x.rep ? (x.rep.data.terlambat ? 'Selesai (terlambat)' : 'Selesai') : x.off ? 'Belum onboard' : 'Belum', x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
-    columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 34, fontStyle: 'bold' }, 3: { cellWidth: 20 }, 5: { cellWidth: 18, halign: 'center' } },
+    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), x.rep?.data.terlambat ? `${stWa(x)} (terlambat)` : stWa(x), x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
+    columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 42, fontStyle: 'bold' }, 3: { cellWidth: 20 }, 5: { cellWidth: 18, halign: 'center' } },
     didParseCell: c => { if (c.section !== 'body') return; const x = d.patroli[c.row.index]; if (c.column.index === 2) c.cell.styles.textColor = x.off ? MUTED : !x.rep ? BAD : x.rep.data.terlambat ? WARN : OK; if (c.column.index === 5 && x.tem) { c.cell.styles.textColor = BAD; c.cell.styles.fontStyle = 'bold'; } },
   });
   y = doc.lastAutoTable.finalY + 9;
