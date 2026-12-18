@@ -8,11 +8,11 @@ const KAPAL = [
   ['k16', 'MT Rembulan', 'LPG Carrier'], ['k17', 'MT Samudra Biru', 'Oil Tanker'], ['k18', 'MT Tirta Kencana', 'Product Tanker'],
   ['k19', 'MT Utari', 'Oil Tanker'], ['k20', 'MT Wiratama', 'Product Tanker'],
 ].map(([id, nama, jenis], i) => {
-  // Contoh start onboard (beberapa hari lalu). Kapal k05, k12, k17, dan k20 sengaja belum onboard.
+  // Contoh start onboard (tanggal + jam, beberapa hari lalu; sebagian di jam Shift 2). Kapal k05, k12, k17, dan k20 sengaja belum onboard.
   if (['k05', 'k12', 'k17', 'k20'].includes(id)) return { id, nama, jenis };
-  const d = new Date(); d.setDate(d.getDate() - 3 - ((i * 7) % 25));
+  const d = new Date(); d.setDate(d.getDate() - 3 - ((i * 7) % 25)); d.setHours(i % 2 ? 19 : 8, i % 2 ? 30 : 0, 0, 0);
   const mulaiJaga = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  return { id, nama, jenis, mulaiJaga };
+  return { id, nama, jenis, mulaiJaga, mulaiJagaAt: d.toISOString() };
 });
 
 const PETUGAS = [
