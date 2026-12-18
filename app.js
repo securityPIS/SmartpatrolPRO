@@ -2331,7 +2331,8 @@ function dataHarian(kid, tg) {
   const perShift = f => { const t = shift.map(s => [s.label, s.st.rep ? f(s.st.rep.data.header || {}) : s.st.off ? 'kapal belum onboard' : s.st.miss ? 'tidak ada laporan patroli' : 'belum ada laporan patroli']); return t[0][1] === t[1][1] ? `${t[0][1]} (Shift 1 dan 2)` : t.map(([l, v]) => `${l}: ${v}`).join('\n'); };
   const cuaca = perShift(h => [h.cuaca, h.wx && `${h.wx.suhu}°C, angin ${h.wx.angin} km/j dari ${h.wx.arah}${h.wx.gelombang != null ? `, gelombang ${h.wx.gelombang} m` : ''}`].filter(Boolean).join(', ') || '-');
 
-  // Hal menonjol: temuan, kejadian, penghentian sementara, LoP, security level 2–3, patroli tidak dilaporkan.
+  // Hal menonjol: temuan, kejadian, penghentian sementara, security level 2–3, patroli tidak dilaporkan.
+  // Letter of Protest bukan temuan: hanya tercatat di Deskripsi Kegiatan dan Dokumentasi.
   const menonjol = [], tindak = [];
   shift.forEach(s => {
     const rep = s.st.rep, h = rep?.data.header || {};
@@ -2352,7 +2353,6 @@ function dataHarian(kid, tg) {
     }
     if (x.stop === 'ya') menonjol.push(`Penghentian sementara ${aktNama(r)}: ${x.stopAlasan || '-'}`);
   });
-  lain.filter(r => r.type === 'lop').forEach(r => menonjol.push(`Letter of Protest${nomorDok(r.data.no)}: ${r.data.perihal || '-'} (${r.data.oleh || '-'} kepada ${r.data.ke || '-'}).`));
 
   const situasi = perShift(h => [`${h.kondisi || 'Aktivitas kapal belum dicatat'}${h.lokasi ? ` di ${h.lokasi}` : ''}`, h.seclevel && `Security Level ${h.seclevel}`].filter(Boolean).join(', '))
     + (nanti ? '' : menonjol.length ? `\nTerdapat ${menonjol.length} hal menonjol.` : '\nSituasi aman dan terkendali.');
@@ -2368,7 +2368,8 @@ function dataHarian(kid, tg) {
       ev.push({ at: jam, t: `Patroli ke ${t.nama} kondisi ${tem ? 'ada temuan' : t.status === 'aman' ? 'aman' : 'belum lengkap'}`, p: r.petugasNama, tem });
     }); });
   akt.forEach(r => {
-    const m = r.data.mulai, x = r.data.selesai, nm = aktNama(r);
+    // Aktivitas kapal (Berlayar, Labuh Jangkar, Loading, Discharge, Bunkering) dinarasikan sebagai pengawasan petugas.
+    const m = r.data.mulai, x = r.data.selesai, nm = K_URUT.includes(r.akt) ? `Pengawasan saat ${AKT[r.akt].nama.toLowerCase()}` : aktNama(r);
     const rinci = ket({ 'posisi': m.posisi === 'STS' ? `STS dengan ${m.mitra || '-'}` : m.posisi, 'muatan': m.muatan, 'voyage': m.voyage, 'BBM': m.bbm, 'pemasok': m.pemasok, 'segel': m.segel });
     if (di(m.at)) ev.push({ at: m.at, t: `${nm} dimulai${m.lokasi ? ` di ${m.lokasi}` : ''}${rinci ? ` (${rinci})` : ''}.`, p: m.petugasNama || r.petugasNama });
     else ev.push({ at: a.toISOString(), t: `${nm} berlangsung sejak ${tgl(m.at)} ${hm(m.at)}${m.lokasi ? ` di ${m.lokasi}` : ''}.`, p: '' });
