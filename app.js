@@ -2443,7 +2443,8 @@ function dataHarian(kid, tg) {
   foto.sort((x, y) => (x.f.at || '').localeCompare(y.f.at || '')); // tampil urut jam
 
   const sumberLap = [...shift.map(s => s.st.rep).filter(Boolean), ...akt, ...lain];
-  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs], sumberLap };
+  // stShift: status tiap shift (mis. Belum onboard / tidak lapor), ikut sidik PDF karena bisa berubah saat start onboard diubah.
+  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs: [...fotoRecs], sumberLap, stShift: shift.map(s => s.st.cls) };
 }
 // Satu kapal ditulis ke doc, mulai di halaman baru bila baru = true. Hasil: halaman awal dan akhir kapal ini (untuk nomor halaman).
 async function tulisHarian(doc, autoTable, logo, kid, tg, now, baru) {
@@ -2549,9 +2550,10 @@ async function simpanPdfHarian(x) {
   } catch (e) { console.warn('PDF Laporan Harian tidak tersimpan di HP', e); }
 }
 const hapusPdfHarian = () => pdfTx('readwrite', s => s.clear()).catch(() => {});
-// Sidik isi: berubah bila laporan sumbernya bertambah/berubah, nomor Surat Perintah, personel, atau versi tampilan PDF.
+// Sidik isi: berubah bila laporan sumbernya bertambah/berubah, nomor Surat Perintah, personel, status shift (start onboard
+// diubah: tidak lapor ↔ Belum onboard), atau versi tampilan PDF.
 function sidikHarian(d) {
-  const t = JSON.stringify([LH_VERSI, sprin(), d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort()]);
+  const t = JSON.stringify([LH_VERSI, sprin(), d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.stShift]);
   let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16);
 }
