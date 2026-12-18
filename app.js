@@ -51,6 +51,7 @@ const ICON = {
   home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/>',
   anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10.5h8"/><path d="M4.5 13.5a7.5 7.5 0 0 0 15 0"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  pdf: '<path d="M7 3h7.5l4 4v14H7z"/><path d="M14.5 3v4h4"/><rect x="3" y="11" width="14.5" height="7.5" rx="1.5" fill="currentColor" stroke="none"/><text x="10.25" y="16.8" text-anchor="middle" font-size="5.6" font-weight="800" font-family="system-ui,sans-serif" style="fill:var(--surface);stroke:none">PDF</text>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   camera: '<path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.3"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -505,6 +506,9 @@ async function tarikMaster() {
     if (wg) LS.set('waGrup', typeof wg.data?.nilai === 'string' ? wg.data.nilai : '');
     if (sp) LS.set('sprin', typeof sp.data?.nilai === 'string' ? sp.data.nilai : '');
   } finally { LS.diam = false; }
+  // HP petugas: nomor Surat Perintah untuk Laporan Harian lewat fungsi sprin_laporan (kunci privat. hanya terbaca supervisor).
+  // Fungsi belum dipasang di server (migrasi 20261218010000) = dilewati; PDF menulis "...".
+  if (!sup) { const { data: spr, error: e2 } = await sb.rpc('sprin_laporan'); if (!e2) { LS.diam = true; try { LS.set('sprin', typeof spr === 'string' ? spr : ''); } finally { LS.diam = false; } } }
   if (me) { const p = PETUGAS.find(x => x.id === me.id); me = p ? asMe(p) : null; if (!me?.kapal) { me = null; F = null; LS.del('petugas'); } }
 }
 
@@ -1549,7 +1553,9 @@ function riwayatBody(c) {
   return `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>`
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
-      return `<section class="rw"><h2 class="sec"${i ? '' : ' style="margin-top:4px"'}>${esc(dayLabel(d))}${day === today || dayLabel(d) === 'Kemarin' ? ` <small>${tgl(d)}</small>` : ''}</h2>
+      // Laporan Harian (PDF) hari itu: ikon di kanan judul tanggal, hanya untuk hari saat kapal sudah onboard.
+      const pdf = ['pagi', 'malam'].some(key => wajibLap(c.k, slotInfo(key, day))) ? `<button type="button" class="rw-pdf" data-act="lhPdf" data-k="${esc(c.k.id)}" data-d="${day}" aria-label="Unduh Laporan Harian ${tgl(d)} (PDF)" title="Unduh Laporan Harian (PDF)">${ic('pdf', 26)}</button>` : '';
+      return `<section class="rw"><div class="rw-h"${i ? '' : ' style="margin-top:4px"'}><h2 class="sec">${esc(dayLabel(d))}${day === today || dayLabel(d) === 'Kemarin' ? ` <small>${tgl(d)}</small>` : ''}</h2>${pdf}</div>
 <div class="rshift">${shift(day, 'pagi')}${shift(day, 'malam')}</div>
 ${rs.length ? `<div class="list">${rs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Tidak ada laporan di hari ini.</p>'}</section>`;
     }).join('');
@@ -2287,7 +2293,8 @@ function waKirim() {
   salin.then(ok => toast(`${ok ? 'Teks disalin dan PDF diunduh.' : 'PDF diunduh; salin teks dari kotak pesan.'} ${link ? 'Di grup WhatsApp: lampirkan PDF, lalu tempel teks di kolom keterangan.' : 'Isi link grup supaya grupnya terbuka otomatis.'}`));
 }
 
-/* ---------- Laporan Harian satu kapal (PDF, supervisor) ---------- */
+/* ---------- Laporan Harian satu kapal (PDF) ---------- */
+// Supervisor: tombol di tampilan kapal per tanggal (halaman Laporan). Petugas dan supervisor: ikon PDF di Riwayat.
 // Mengikuti form "Laporan Harian Kegiatan Pengawalan dan Pengawasan Cargo, Bunker Kapal Sub Holding Downstream".
 // Satu kapal satu hari = Shift 1 + Shift 2 (06.00 sampai 06.00 esok hari). Semua isian disusun dari laporan petugas.
 // Nomor Surat Perintah disimpan di server (pengaturan 'privat.sprin', hanya terbaca supervisor), tidak di repo yang publik.
@@ -2456,7 +2463,7 @@ async function tulisHarian(doc, autoTable, logo, kid, tg, now, baru) {
     columnStyles: { 0: { cellWidth: 24 }, 2: { cellWidth: 46 } } });
 
   // Foto temuan (maksimal 4) diperkecil dan digambar berjajar di bagian bawah kotak Dokumentasi, dengan keterangan titik dan jam.
-  if (CLOUD && d.fotoRecs.length) await isiSrc(sbS, d.fotoRecs).catch(e => console.warn('Tautan foto gagal dibuat', e));
+  if (CLOUD && d.fotoRecs.length) await isiSrc(supOk() ? sbS : sbP, d.fotoRecs).catch(e => console.warn('Tautan foto gagal dibuat', e));
   const img = (await Promise.all(d.foto.map(x => (x.f.src ? fotoKecil(x.f.src).then(o => ({ ...o, label: x.label }), () => null) : null)))).filter(Boolean);
   const PAD = 1.6, KOTAK = 30, KET = 3.6, JARAK = 2.5;
   y = judul(doc.lastAutoTable.finalY + 7.5, 'Tindak Lanjut & Dokumentasi');
@@ -2513,11 +2520,11 @@ async function pdfHarianSemua(tg) {
   return { blob: doc.output('blob'), halaman: doc.getNumberOfPages(), kapal: ks.length };
 }
 async function unduhHarian(btn) {
-  const { k: kid, d: tg } = btn.dataset, label = btn.innerHTML;
-  btn.disabled = true; btn.textContent = 'Menyiapkan PDF…';
+  const { k: kid, d: tg } = btn.dataset, label = btn.innerHTML, ikon = btn.classList.contains('rw-pdf');
+  btn.disabled = true; if (ikon) { btn.classList.add('busy'); toast('Menyiapkan Laporan Harian…'); } else btn.textContent = 'Menyiapkan PDF…';
   try { await pdfHarian(kid, tg); toast('Laporan Harian diunduh'); }
   catch (e) { console.warn('Laporan Harian gagal dibuat', e); toast(String(e?.message || e).slice(0, 160)); }
-  finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
+  finally { if (btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = label; } }
 }
 
 /* ---------- Tampilan: penugasan petugas (supervisor) ---------- */
