@@ -742,6 +742,9 @@ a.rs:active{transform:scale(.98)}
 .lp-r .ri{width:36px;height:36px;background:var(--surface2);color:var(--ink)}
 .lp-more{display:flex;margin:18px auto 0;gap:6px}
 .lp-day{display:flex;justify-content:space-between;gap:10px;margin-top:28px}
+.lh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.lh-sp{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.lh-sp b{color:var(--ink)}
 @media(max-width:640px){
   .lp-kh{flex-wrap:wrap}
   .lp-kh .pills{order:3;width:100%;justify-content:flex-start;padding-left:54px}
