@@ -2137,41 +2137,21 @@ function dataShift(tg, key) {
   const grup = WA_AKT.map(a => ({ a, list: akt.filter(r => r.akt === a) })).filter(x => x.list.length || x.a === 'loading' || x.a === 'discharge');
   return { tg, key, si, patroli, grup, tem: patroli.reduce((n, x) => n + x.tem, 0) };
 }
-// Satu baris per kapal di tiap kelompok aktivitas (kapal yang sama tidak ditulis dua kali).
-function barisAkt(x, tg) {
-  const per = new Map();
-  x.list.forEach(r => { const a = per.get(r.kapalId) || []; a.push(r); per.set(r.kapalId, a); });
-  return [...per].map(([kid, rs]) => {
-    const nama = shipName(kid);
-    if (K_URUT.includes(x.a)) {
-      const jam = at => (ymd(new Date(at)) === tg ? hm(at) : `${tgl(at)} ${hm(at)}`);
-      return `${nama} (${rs.map(r => `${jam(r.data.mulai.at)}–${r.data.selesai ? jam(r.data.selesai.at) : 'berjalan'}, ${durHari((r.data.selesai ? new Date(r.data.selesai.at) : Date.now()) - new Date(r.data.mulai.at))}`).join('; ')})`;
-    }
-    if (x.a === 'tamu') return `${nama}${rs.length > 1 ? ` (${rs.length} tamu)` : ''}`;
-    if (x.a === 'lain') return `${nama} - ${[...new Set(rs.map(r => r.data.mulai.namaAkt || 'Lainnya'))].join(', ')}`;
-    return nama;
-  });
-}
-// Status patroli tiap kapal di laporan WhatsApp (teks dan PDF satu shift): Sudah patroli, Belum selesai Patroli, atau Belum onboard.
+// Status patroli tiap kapal di PDF satu shift: Sudah patroli, Belum selesai Patroli, atau Belum onboard.
 const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum selesai Patroli');
 const JUDUL_WA = 'LAPORAN HARIAN PAM KAPAL OPERASIONAL';
 // Penerima laporan WhatsApp, ditulis di bawah judul.
-const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
+const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. Manager HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
+// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri.
+// Aktivitas kapal tidak ditulis di teks; rinciannya ada di PDF yang dikirim bersama teks.
 function teksWa(d) {
-  const L = [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
+  const daftar = (judul, xs, baris) => [judul, ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['-'])];
+  return [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
     `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
-    '', '*Patroli Rutin*', ''];
-  // Kapal yang sudah patroli ditebalkan (*...* = tebal di WhatsApp).
-  d.patroli.forEach((x, i) => { const b = `${i + 1}. ${x.k.nama} - ${stWa(x)}${x.tem ? ` - ${x.tem} temuan` : ''}`; L.push(x.rep ? `*${b}*` : b); });
-  if (!d.patroli.length) L.push('-');
-  L.push('', `total temuan ${d.tem}`, '', '*Laporan Aktifitas*');
-  d.grup.forEach((x, gi) => {
-    const b = barisAkt(x, d.tg);
-    if (gi) L.push('');
-    L.push(`${AKT[x.a].nama} :`, '');
-    if (b.length) b.forEach((t, i) => L.push(`${i + 1}. ${t}`)); else L.push('-');
-  });
-  return L.join('\n');
+    '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}`),
+    '', ...daftar('*Belum Selesai Patroli*', d.patroli.filter(x => !x.rep && !x.off), x => x.k.nama),
+    '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off), x => x.k.nama),
+    '', `total temuan ${d.tem}`].join('\n');
 }
 // PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
 async function pdfShift(d) {
