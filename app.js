@@ -2319,18 +2319,20 @@ function waSheet() {
 <p class="wa-st" id="waSt" role="status">${waStatus()}</p>
 <div class="wa-link">${wa.ubahLink ? `<label class="lp-fl"><span>Link grup WhatsApp</span><input id="waLinkIn" type="url" inputmode="url" placeholder="https://chat.whatsapp.com/…" value="${esc(link)}" autocomplete="off"></label><div class="wa-la"><button type="button" class="btn sm primary" data-act="waSimpanLink">Simpan link</button>${link ? '<button type="button" class="btn sm ghost" data-act="waBatalLink">Batal</button>' : ''}</div><small class="note-s">${CLOUD ? 'Tersimpan di server dan hanya terlihat oleh supervisor.' : 'Prototipe: tersimpan di perangkat ini saja.'}</small>`
     : `<span>${ic('users', 16)} Grup: <b>${esc(link.replace(/^https:\/\//, ''))}</b></span><button type="button" class="btn sm ghost" data-act="waUbahLink">Ubah</button>`}</div>
-<button type="button" class="btn big wa" data-act="waKirim" id="waKirim"${wa.pdf ? '' : ' disabled'}>${ic('chat', 20)}<span>${wa.pdf ? 'Kirim ke WhatsApp' : 'Menyiapkan PDF…'}</span></button>
+<button type="button" class="btn big wa" data-act="waKirim" id="waKirim"${wa.pdf ? '' : ' disabled'}>${ic('chat', 20)}<span>${waTombol()}</span></button>
 <div class="wa-acts"><button type="button" class="btn sm ghost" data-act="waSalin">${ic('copy', 18)} Salin teks</button><button type="button" class="btn sm ghost" data-act="waUnduh" id="waUnduh"${wa.pdf ? '' : ' disabled'}>${ic('load', 18)} Unduh PDF</button></div>
 <small class="note-s">${share ? 'Di HP: pilih <b>WhatsApp</b>, lalu pilih grupnya. Teks dikirim bersama PDF sebagai keterangan; bila kolom keterangan kosong, tempel teks (sudah disalin) di sana sebelum kirim.' : 'Di laptop: PDF diunduh, teks disalin, lalu grup WhatsApp dibuka. <b>Lampirkan PDF dulu</b>, lalu tempel teks (Ctrl+V) di kolom keterangan supaya PDF dan teks jadi satu pesan.'}</small>
 </div>
 <button type="button" class="btn ghost" style="width:100%;margin-top:12px" data-act="closeMenu">Tutup</button>`;
   if (!m.open) m.showModal();
 }
+// Tulisan tombol Kirim: PDF gagal dibuat (wa.err) tidak boleh terbaca "Menyiapkan PDF…" terus.
+const waTombol = () => (wa.pdf ? 'Kirim ke WhatsApp' : wa.err ? 'PDF tidak bisa dibuat' : 'Menyiapkan PDF…');
 const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaVoyage ? `${wa.pdf.tanpaVoyage} kapal tanpa nomor voyage dilewati ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}`}…`);
 // Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
 function waSegar() {
   const st = $('#waSt'); if (st) st.innerHTML = waStatus();
-  const k = $('#waKirim'); if (k) { k.disabled = !wa.pdf; k.querySelector('span').textContent = wa.pdf ? 'Kirim ke WhatsApp' : 'Menyiapkan PDF…'; }
+  const k = $('#waKirim'); if (k) { k.disabled = !wa.pdf; k.querySelector('span').textContent = waTombol(); }
   const u = $('#waUnduh'); if (u) u.disabled = !wa.pdf;
 }
 // Siapkan teks dan PDF lebih dulu, supaya saat tombol Kirim ditekan menu Bagikan langsung terbuka
@@ -2345,7 +2347,7 @@ async function waSiapkan() {
     const pdf = wa.format === 'domker' ? await pdfVoyageSemua(wa.tg) : await pdfShift(d);
     if (g !== wa.gen) return;
     wa.pdf = pdf;
-  } catch (e) { if (g !== wa.gen) return; console.warn('Laporan WhatsApp gagal disiapkan', e); wa.err = String(e?.message || e).slice(0, 160); }
+  } catch (e) { if (g !== wa.gen) return; console.warn('Laporan WhatsApp gagal disiapkan', e); wa.err = String(e?.message || e).slice(0, 240); }
   waSegar();
 }
 function waUnduhPdf() {
@@ -2913,7 +2915,7 @@ async function pdfVoyageSemua(tg) {
   await muatRentang(geserHari(tg, -30), tg);
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' }), now = new Date();
   const akhir = +slotInfo('malam', tg).end, ks = kapalHarian(tg), isi = ks.map(k => ({ k, v: voyageSaat(k.id, akhir) })).filter(x => x.v);
-  if (!isi.length) throw new Error('Belum ada kapal dengan nomor voyage pada tanggal ini. Nomor voyage diisi petugas di langkah Kondisi patroli.');
+  if (!isi.length) throw new Error('Belum ada kapal dengan nomor voyage. Nomor voyage terisi saat petugas mengirim patroli berikutnya (langkah Kondisi). Sementara itu, pakai Laporan Standar.');
   const bagian = [];
   for (const x of isi) bagian.push(await tulisVoyage(doc, autoTable, logo, x.k.id, x.v.key, now, bagian.length > 0, 'Supervisor'));
   kakiHarian(doc, bagian);
