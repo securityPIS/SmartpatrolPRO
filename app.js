@@ -1615,7 +1615,7 @@ function riwayatBody(c) {
   const shown = list.filter(r => ymd(new Date(r.createdAt)) >= first).length;
   // Laporan Voyage: daftar voyage kapal ini (terbaru di atas), masing-masing dengan ikon PDF. Bisa diunduh kapan saja.
   const voy = daftarVoyage(c.k.id).reverse();
-  const voyHtml = voy.length ? `<section class="rw-voy"><h2 class="sec" style="margin-top:4px">Laporan Voyage</h2><div class="list">${voy.map(v => `<div class="row"><span class="ri">${ic('unberth', 20)}</span><span class="rt"><b>Voyage ${esc(v.label)}</b><small>${tgl(v.mulai)} – ${v.akhir == null ? 'sekarang ∙ berjalan' : tgl(v.akhir)} ∙ ${v.pats.length} patroli</small></span><button type="button" class="rw-pdf" data-act="lvPdf" data-k="${esc(c.k.id)}" data-v="${esc(v.key)}" aria-label="Unduh Laporan Voyage ${esc(v.label)} (PDF)" title="Unduh Laporan Voyage (PDF)">${ic('pdf', 26)}</button></div>`).join('')}</div></section>` : '';
+  const voyHtml = voy.length ? `<section class="rw-voy"><h2 class="sec" style="margin-top:4px">Laporan Voyage</h2><div class="list">${voy.map(v => `<div class="row"><span class="ri">${ic('unberth', 20)}</span><span class="rt"><b>${esc(namaVoy(v))}</b><small>${tgl(v.mulai)} – ${v.akhir == null ? 'sekarang ∙ berjalan' : tgl(v.akhir)} ∙ ${v.pats.length} patroli</small></span><button type="button" class="rw-pdf" data-act="lvPdf" data-k="${esc(c.k.id)}" data-v="${esc(v.key)}" aria-label="Unduh Laporan Voyage, ${esc(namaVoy(v))} (PDF)" title="Unduh Laporan Voyage (PDF)">${ic('pdf', 26)}</button></div>`).join('')}</div></section>` : '';
   return `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>${voyHtml}`
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
@@ -2033,7 +2033,7 @@ ${KAPAL.some(x => x.id === kid) ? `<p class="meta"><a href="#/armada/${kidE}">Bu
   const muat = arsip.muat ? `<p class="callout" style="margin-top:16px">${ic('refresh', 16)} Memuat laporan tanggal ini dari server…</p>` : '';
   // Laporan Harian (PDF) kapal ini pada tanggal ini, beserta nomor Surat Perintah yang tercetak di dalamnya.
   const akhirS2 = slotInfo('malam', tanggal).end, vAktif = voyageSaat(kid, Math.min(+akhirS2, Date.now()));
-  const harian = `<section class="lh-bar">${now >= akhirS2 ? `<button type="button" class="btn sm primary" data-act="lhPdf" data-k="${esc(kid)}" data-d="${tanggal}">${ic('doc', 18)} Unduh Laporan Harian (PDF)</button>` : `<span class="lh-tunggu">${ic('clock', 16)} Laporan Harian tersedia setelah Shift 2 selesai, ${tgl(akhirS2)} ${hm(akhirS2)}</span>`}${vAktif ? `<button type="button" class="btn sm primary" data-act="lvPdf" data-k="${esc(kid)}" data-v="${esc(vAktif.key)}">${ic('doc', 18)} Unduh Laporan Voyage ${esc(vAktif.label)} (PDF)</button>` : ''}<span class="lh-sp">Surat Perintah: <b>${esc(sprin() || 'belum diisi')}</b> <button type="button" class="btn sm ghost" data-act="lhSprin">Ubah</button></span></section>`;
+  const harian = `<section class="lh-bar">${now >= akhirS2 ? `<button type="button" class="btn sm primary" data-act="lhPdf" data-k="${esc(kid)}" data-d="${tanggal}">${ic('doc', 18)} Unduh Laporan Harian (PDF)</button>` : `<span class="lh-tunggu">${ic('clock', 16)} Laporan Harian tersedia setelah Shift 2 selesai, ${tgl(akhirS2)} ${hm(akhirS2)}</span>`}${vAktif ? `<button type="button" class="btn sm primary" data-act="lvPdf" data-k="${esc(kid)}" data-v="${esc(vAktif.key)}">${ic('doc', 18)} Unduh Laporan Voyage${vAktif.label ? ` ${esc(vAktif.label)}` : ' (tanpa nomor)'} (PDF)</button>` : ''}<span class="lh-sp">Surat Perintah: <b>${esc(sprin() || 'belum diisi')}</b> <button type="button" class="btn sm ghost" data-act="lhSprin">Ubah</button></span></section>`;
   return { ro: true, back: '#/laporan', right: rotag, title: k.nama, sub: subT, body: beranda({ ...c, bawahHero: harian }) + muat + navTgl };
 }
 function unduhCsv() {
@@ -2328,7 +2328,7 @@ function waSheet() {
 }
 // Tulisan tombol Kirim: PDF gagal dibuat (wa.err) tidak boleh terbaca "Menyiapkan PDF…" terus.
 const waTombol = () => (wa.pdf ? 'Kirim ke WhatsApp' : wa.err ? 'PDF tidak bisa dibuat' : 'Menyiapkan PDF…');
-const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaVoyage ? `${wa.pdf.tanpaVoyage} kapal tanpa nomor voyage dilewati ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}`}…`);
+const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaNomor ? `${wa.pdf.tanpaNomor} kapal belum ada nomor voyage ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}`}…`);
 // Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
 function waSegar() {
   const st = $('#waSt'); if (st) st.innerHTML = waStatus();
@@ -2668,20 +2668,35 @@ const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShi
 // lebih awal) sampai voyage berikutnya dimulai; voyage terakhir masih berjalan. Bisa diunduh kapan saja.
 // FORMAT DOMKER di WhatsApp = Laporan Voyage semua kapal. Laporan Harian tetap ada (Riwayat dan halaman Laporan).
 const JUDUL_LV = ['LAPORAN VOYAGE KEGIATAN PENGAWALAN DAN PENGAWASAN', 'CARGO, BUNKER KAPAL SUB HOLDING DOWNSTREAM'];
-const LV_VERSI = 1; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
+const LV_VERSI = 2; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
 const voyKey = v => String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
 // Voyage satu kapal dari laporan di HP, urut mulai: [{ key, label, pats, mulai (ms), akhir (ms; null = voyage terakhir) }].
+// Patroli tanpa nomor voyage (dikirim sebelum isian voyage ada, atau dari HP yang belum diperbarui) ikut voyage bernomor yang
+// berjalan saat itu. Yang lebih awal dari voyage bernomor pertama menjadi satu voyage TANPA NOMOR (nomor voyage dikosongkan),
+// begitu pula kapal onboard yang belum punya laporan patroli sama sekali (mulai dari start onboard).
+const TANPA_VOY = '(TANPA NOMOR)';
 function daftarVoyage(kid) {
-  const reps = R.filter(r => r.kapalId === kid), by = new Map();
-  reps.filter(r => r.type === 'rutin' && voyKey(r.data.header?.voyage)).forEach(r => {
+  const reps = R.filter(r => r.kapalId === kid), by = new Map(), awalShift = r => +slotInfo(r.data.key, r.data.tanggal).start;
+  const rutin = reps.filter(r => r.type === 'rutin');
+  rutin.filter(r => voyKey(r.data.header?.voyage)).forEach(r => {
     const key = voyKey(r.data.header.voyage), v = by.get(key) || { key, pats: [], mulai: Infinity };
-    v.pats.push(r); v.mulai = Math.min(v.mulai, +slotInfo(r.data.key, r.data.tanggal).start); by.set(key, v);
+    v.pats.push(r); v.mulai = Math.min(v.mulai, awalShift(r)); by.set(key, v);
   });
   reps.filter(r => r.type === 'aktivitas' && by.has(voyKey(r.data.mulai?.voyage))).forEach(r => { const v = by.get(voyKey(r.data.mulai.voyage)); v.mulai = Math.min(v.mulai, +new Date(r.data.mulai.at)); });
-  const vs = [...by.values()].sort((x, y) => x.mulai - y.mulai);
-  vs.forEach((v, i) => { v.pats.sort((x, y) => x.createdAt.localeCompare(y.createdAt)); v.label = v.pats[v.pats.length - 1].data.header.voyage.trim(); v.akhir = vs[i + 1]?.mulai ?? null; });
+  const vs = [...by.values()].sort((x, y) => x.mulai - y.mulai), awal = vs[0]?.mulai ?? Infinity, tanpa = { key: TANPA_VOY, label: '', pats: [], mulai: Infinity };
+  rutin.filter(r => !voyKey(r.data.header?.voyage)).forEach(r => {
+    const t = awalShift(r);
+    if (t >= awal) vs.filter(v => v.mulai <= t).pop().pats.push(r); else { tanpa.pats.push(r); tanpa.mulai = Math.min(tanpa.mulai, t); }
+  });
+  if (!vs.length && !tanpa.pats.length) { const k = KAPAL.find(x => x.id === kid); if (k?.mulaiJaga) tanpa.mulai = +(jamOnb(k) || slotInfo('pagi', k.mulaiJaga).start); }
+  if (tanpa.mulai !== Infinity) vs.unshift(tanpa);
+  vs.forEach((v, i) => {
+    v.pats.sort((x, y) => x.createdAt.localeCompare(y.createdAt)); v.akhir = vs[i + 1]?.mulai ?? null;
+    if (v.key !== TANPA_VOY) v.label = [...v.pats].reverse().find(r => voyKey(r.data.header?.voyage)).data.header.voyage.trim();
+  });
   return vs;
 }
+const namaVoy = v => (v.label ? `Voyage ${v.label}` : 'Tanpa nomor voyage');
 // Voyage yang berjalan pada suatu saat (ms): voyage terakhir yang sudah dimulai.
 const voyageSaat = (kid, t) => daftarVoyage(kid).filter(v => v.mulai < t).pop() || null;
 const jamV = at => `${tgl(at)} ${hm(at)}`;
@@ -2734,7 +2749,9 @@ function dataVoyage(kid, key, penyusun) {
 
   // Hal menonjol dan tindak lanjut selama voyage. Letter of Protest bukan temuan.
   const menonjol = [], tindak = [];
-  slot.forEach(x => { if (!x.rep) menonjol.push(`Patroli ${SLOTS[x.key].label} ${tgl(fromYmd(x.d))} tidak dilaporkan.`); });
+  // Patroli yang tidak dilaporkan diringkas dalam satu baris.
+  const miss = slot.filter(x => !x.rep).map(x => `${SLOTS[x.key].label} ${tgl(fromYmd(x.d))}`);
+  if (miss.length) menonjol.push(`Patroli tidak dilaporkan di ${miss.length} shift: ${miss.length > 6 ? `${miss.slice(0, 6).join(', ')}, dan ${miss.length - 6} shift lainnya` : miss.join(', ')}.`);
   pats.forEach(r => {
     const lb = `${SLOTS[r.data.key].label} ${tgl(fromYmd(r.data.tanggal))}`, h = r.data.header || {};
     if (+h.seclevel >= 2) menonjol.push(`Security Level ${h.seclevel} saat patroli ${lb}.`);
@@ -2784,8 +2801,11 @@ function dataVoyage(kid, key, penyusun) {
     lain.filter(r => ymd(new Date(r.createdAt)) === d).forEach(r => ev.push([r.createdAt, r.type === 'sounding' ? `Pengawasan saat sounding tahap ${r.data.tahap || '-'} pukul ${hm(r.createdAt)}.`
       : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} kepada ${r.data.ke || '-'} perihal ${r.data.perihal || '-'} pukul ${hm(r.createdAt)}.` : `Dokumen ${r.data.jenis || '-'}${nomorDok(r.data.no)} diunggah pukul ${hm(r.createdAt)}.`]));
     ev.sort((x, y) => x[0].localeCompare(y[0])).forEach(e => kal.push(e[1]));
-    if (kal.length) hari.push({ d, teks: kal.join(' ') });
+    if (kal.length) hari.push({ d, teks: kal.join(' '), kosong: !ev.length && !pats.some(x => x.data.tanggal === d) });
   }
+  // Hari berturut-turut tanpa laporan patroli maupun kegiatan digabung jadi satu paragraf.
+  const hariRingkas = [];
+  hari.forEach(h => { const q = hariRingkas[hariRingkas.length - 1]; if (h.kosong && q?.kosong) { q.d2 = h.d; q.n = (q.n || 1) + 1; q.teks = `Tidak ada laporan patroli maupun kegiatan tercatat (${q.n} hari).`; } else hariRingkas.push({ ...h }); });
 
   // Ringkasan voyage: rute, durasi, kondisi keamanan per kegiatan.
   const rute = []; const tambah = t => { if (t && rute[rute.length - 1] !== t) rute.push(t); };
@@ -2820,7 +2840,7 @@ function dataVoyage(kid, key, penyusun) {
   const { foto, fotoRecs } = pilihFoto(temuanF, patroliF, (nama, at) => `${nama}${at ? ` · ${jamV(at)}` : ''}`);
 
   return { k, v, berjalan, portAsal, portTujuan, berangkat, tibaAt, muatan, crew, kapten, cuaca, situasi, menonjol, tindak, personel, penyusun,
-    hari, rute, durasi, keamanan, dok, foto, fotoRecs, sumberLap: [...pats, ...akt, ...lain], stSlot: slot.map(x => `${x.d}${x.key}${x.rep ? 1 : 0}`) };
+    hari: hariRingkas, rute, durasi, keamanan, dok, foto, fotoRecs, sumberLap: [...pats, ...akt, ...lain], stSlot: slot.map(x => `${x.d}${x.key}${x.rep ? 1 : 0}`) };
 }
 // Sidik isi Laporan Voyage (lihat sidikHarian). Voyage yang masih berjalan dibuat ulang tiap shift (durasi "sampai laporan dibuat").
 function sidikVoyage(d) {
@@ -2831,7 +2851,7 @@ function sidikVoyage(d) {
 async function tulisVoyage(doc, autoTable, logo, kid, key, now, baru, penyusun) {
   if (baru) doc.addPage();
   const awal = doc.getNumberOfPages(), d = dataVoyage(kid, key, penyusun), g = gayaLH(doc), { judul, gaya, daftar, BAD, INK, M } = g;
-  kopLH(doc, logo, JUDUL_LV, `${d.k.nama} · Voyage ${d.v.label}`, now);
+  kopLH(doc, logo, JUDUL_LV, d.v.label ? `${d.k.nama} · Voyage ${d.v.label}` : `${d.k.nama} · ${tgl(d.v.mulai)} – ${d.berjalan ? 'sekarang' : tgl(d.v.akhir)}`, now);
   const tgJam = at => `${tglPanjang(at)} ${hm(at)}`;
   let y = judul(40, '1. Informasi Umum');
   const baris = [
@@ -2859,7 +2879,7 @@ async function tulisVoyage(doc, autoTable, logo, kid, key, now, baru, penyusun) 
   // Paragraf tanpa garis tabel (deskripsi kegiatan dan ringkasan voyage).
   const paragraf = (startY, rows) => autoTable(doc, { startY, theme: 'plain', margin: { left: M + 4, right: M, top: 16, bottom: 14 }, styles: { fontSize: 9.2, cellPadding: { top: 0.8, bottom: 0.8, left: 0, right: 0 }, textColor: INK, overflow: 'linebreak' }, body: rows });
   y = judul(doc.lastAutoTable.finalY + 7.5, '2. Deskripsi Kegiatan');
-  paragraf(y + 1, d.hari.length ? d.hari.flatMap(x => [[{ content: pdfT(tglPanjang(fromYmd(x.d))), styles: { fontStyle: 'bold', cellPadding: { top: 2, bottom: 0.4, left: 0, right: 0 } } }], [pdfT(x.teks)]]) : [[{ content: 'Belum ada kegiatan tercatat.', styles: { fontStyle: 'italic' } }]]);
+  paragraf(y + 1, d.hari.length ? d.hari.flatMap(x => [[{ content: pdfT(x.d2 ? `${tglPanjang(fromYmd(x.d))} – ${tglPanjang(fromYmd(x.d2))}` : tglPanjang(fromYmd(x.d))), styles: { fontStyle: 'bold', cellPadding: { top: 2, bottom: 0.4, left: 0, right: 0 } } }], [pdfT(x.teks)]]) : [[{ content: 'Belum ada kegiatan tercatat.', styles: { fontStyle: 'italic' } }]]);
 
   y = judul(doc.lastAutoTable.finalY + 7.5, '3. Ringkasan Voyage');
   paragraf(y + 1, [['a. Rute Perjalanan', d.rute.length ? d.rute.join(' » ') : '-'], ['b. Durasi Perjalanan', d.durasi], ['c. Kondisi Keamanan Umum Selama Voyage', d.keamanan]]
@@ -2876,18 +2896,24 @@ async function tulisVoyage(doc, autoTable, logo, kid, key, now, baru, penyusun) 
   doc.setFont('helvetica', 'normal'); doc.text('(Kapten Kapal)', M, yy + (d.kapten ? 29 : 24));
   return { awal, akhir: doc.getNumberOfPages(), d };
 }
-// HP petugas dan supervisor: laporan seluruh voyage diambil dari server (patroli bernomor voyage itu menentukan rentangnya).
-async function tarikVoyage(sb, kid, label) {
-  const { data: p, error } = await sb.from('laporan').select('dibuat').eq('kapal_id', kid).eq('jenis', 'rutin').ilike('isi->data->header->>voyage', label.trim()).order('dibuat', { ascending: true }).limit(1000);
-  if (error) throw error;
-  if (!p.length) return 0;
-  const dari = new Date(+new Date(p[0].dibuat) - 7 * 864e5).toISOString(), sampai = new Date(+new Date(p[p.length - 1].dibuat) + 2 * 864e5).toISOString(), semua = [];
+// HP petugas dan supervisor: laporan seluruh voyage diambil dari server. Voyage bernomor: patroli bernomor itu menentukan
+// rentangnya. Voyage tanpa nomor: rentang waktunya dari HP ini.
+async function tarikRentangKapal(sb, kid, dari, sampai) {
+  const semua = [];
   for (let i = 0; i < 20000; i += 1000) {
-    const { data, error: e2 } = await sb.from('laporan').select('isi, diterima').eq('kapal_id', kid).gte('dibuat', dari).lt('dibuat', sampai).order('dibuat', { ascending: false }).range(i, i + 999);
-    if (e2) throw e2;
+    const { data, error } = await sb.from('laporan').select('isi, diterima').eq('kapal_id', kid).gte('dibuat', dari).lt('dibuat', sampai).order('dibuat', { ascending: false }).range(i, i + 999);
+    if (error) throw error;
     semua.push(...data); if (data.length < 1000) break;
   }
   return gabungLaporan(sb, semua);
+}
+async function tarikVoyage(sb, kid, v) {
+  const iso = ms => new Date(ms).toISOString();
+  if (v.key === TANPA_VOY) return tarikRentangKapal(sb, kid, iso(v.mulai - 7 * 864e5), iso((v.akhir ?? Date.now()) + 2 * 864e5));
+  const { data: p, error } = await sb.from('laporan').select('dibuat').eq('kapal_id', kid).eq('jenis', 'rutin').ilike('isi->data->header->>voyage', v.label.trim()).order('dibuat', { ascending: true }).limit(1000);
+  if (error) throw error;
+  if (!p.length) return 0;
+  return tarikRentangKapal(sb, kid, iso(+new Date(p[0].dibuat) - 7 * 864e5), iso(+new Date(p[p.length - 1].dibuat) + 2 * 864e5));
 }
 // Satu kapal satu voyage. Hasil: 'tersimpan' (PDF lama dipakai) atau 'baru'. Simpanan HP sama dengan Laporan Harian.
 async function pdfVoyage(kid, key, o = {}) {
@@ -2898,28 +2924,28 @@ async function pdfVoyage(kid, key, o = {}) {
     const baru = !!lokal && lokal.mulai >= +fromYmd(geserHari(ymd(new Date()), -2)), perlu = 'Perlu sinyal untuk mengambil laporan voyage ini dari server. Coba lagi saat ada sinyal.';
     if (!supOk() && sesiPutus) throw new Error('Sesi login terputus. Masukkan NRP dulu, lalu coba lagi.');
     if (!online()) { if (!baru) throw new Error(perlu); }
-    else await tarikVoyage(supOk() ? sbS : sbP, kid, lokal?.label || key).catch(e => { console.warn('Laporan voyage gagal diambil', e); if (!baru) throw new Error(perlu); });
+    else await tarikVoyage(supOk() ? sbS : sbP, kid, lokal || { key, label: key }).catch(e => { console.warn('Laporan voyage gagal diambil', e); if (!baru) throw new Error(perlu); });
   }
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const b = await tulisVoyage(doc, autoTable, logo, kid, key, new Date(), false, penyusun);
   kakiHarian(doc, [b]);
   const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const blob = doc.output('blob'), nama = `laporan-voyage_${slug(b.d.k.nama)}_${slug(b.d.v.label) || 'voyage'}.pdf`;
+  const blob = doc.output('blob'), nama = `laporan-voyage_${slug(b.d.k.nama)}_${slug(b.d.v.label) || 'tanpa-nomor'}.pdf`;
   await simpanPdfHarian({ kunci, sidik: sidikVoyage(b.d), blob, nama, dibuat: new Date().toISOString() });
   unduhBlob(blob, nama);
   return 'baru';
 }
 // FORMAT DOMKER (WhatsApp): Laporan Voyage tiap kapal onboard untuk voyage yang berjalan pada tanggal itu, satu PDF, tiap kapal
-// mulai di halaman baru. Kapal belum onboard atau tanpa nomor voyage dilewati. Laporan 30 hari terakhir dimuat dulu.
+// mulai di halaman baru. Kapal tanpa nomor voyage tetap dibuat (nomor voyage dikosongkan). Laporan 30 hari terakhir dimuat dulu.
 async function pdfVoyageSemua(tg) {
   await muatRentang(geserHari(tg, -30), tg);
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), doc = new jsPDF({ unit: 'mm', format: 'a4' }), now = new Date();
   const akhir = +slotInfo('malam', tg).end, ks = kapalHarian(tg), isi = ks.map(k => ({ k, v: voyageSaat(k.id, akhir) })).filter(x => x.v);
-  if (!isi.length) throw new Error('Belum ada kapal dengan nomor voyage. Nomor voyage terisi saat petugas mengirim patroli berikutnya (langkah Kondisi). Sementara itu, pakai Laporan Standar.');
+  if (!isi.length) throw new Error('Belum ada kapal onboard pada tanggal ini.');
   const bagian = [];
   for (const x of isi) bagian.push(await tulisVoyage(doc, autoTable, logo, x.k.id, x.v.key, now, bagian.length > 0, 'Supervisor'));
   kakiHarian(doc, bagian);
-  return { blob: doc.output('blob'), halaman: doc.getNumberOfPages(), kapal: isi.length, tanpaVoyage: ks.length - isi.length };
+  return { blob: doc.output('blob'), halaman: doc.getNumberOfPages(), kapal: isi.length, tanpaNomor: isi.filter(x => x.v.key === TANPA_VOY).length };
 }
 // Tombol/ikon unduh: Laporan Voyage bila ada data-v, selain itu Laporan Harian (data-d).
 async function unduhLaporanPdf(btn) {
