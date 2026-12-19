@@ -514,7 +514,7 @@ async function tarikMaster() {
   const [k, t, pb, pg, pt, ts, bj, wg, sp] = res;
   LS.diam = true;
   try {
-    KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...('muatan' in x ? { muatan: x.muatan || '', kapasitasKl: x.kapasitas_kl == null ? '' : +x.kapasitas_kl } : {}), ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [],
+    KAPAL.splice(0, KAPAL.length, ...k.data.map(x => ({ id: x.id, nama: x.nama, jenis: x.jenis, ...('muatan' in x ? { muatan: x.muatan || '', kapasitasKl: x.kapasitas_kl == null ? '' : +x.kapasitas_kl, ...(x.muatan_oleh ? { muatanOleh: x.muatan_oleh, muatanAt: x.muatan_petugas_at } : {}) } : {}), ...(x.imo ? { imo: x.imo } : {}), ...(x.callsign ? { callsign: x.callsign } : {}), rute: x.rute || [],
       ...(x.mulai_jaga ? { mulaiJaga: x.mulai_jaga } : {}), ...(x.mulai_jaga && x.mulai_jaga_at ? { mulaiJagaAt: x.mulai_jaga_at } : {}), ...(x.mulai_jaga && x.mulai_jaga_oleh ? { mulaiJagaOleh: x.mulai_jaga_oleh } : {}), ...(x.lokasi_jaga ? { lokasiJaga: x.lokasi_jaga } : {}) })));
     // Start onboard yang dicatat di HP ini tapi belum terkirim tetap berlaku sampai server menerimanya.
     const oa = LS.get('onbAntri', null); if (oa) terapkanOnb(oa);
@@ -545,15 +545,16 @@ function awanUbah(k) {
   antreAwan.add(k); localStorage.setItem(lsKey('antreAwan'), JSON.stringify([...antreAwan]));
   clearTimeout(awanTimer); awanTimer = setTimeout(dorongAwan, 600);
 }
-// Spesifikasi muatan kapal (jenis muatan, kapasitas KL) lewat fungsi simpan_muatan_kapal (migrasi 20261219000000).
-// Hanya kapal yang datanya sudah termuat dari server versi baru (punya kolom muatan) atau diisi di HP ini yang dikirim,
-// supaya salinan lama tidak menghapus isian supervisor lain. Fungsi belum dipasang = dilewati tanpa menahan antrean.
+// Spesifikasi muatan kapal (jenis muatan, kapasitas KL) yang diubah supervisor di Data kapal, lewat simpan_muatan_kapal.
+// Hanya kapal yang muatannya diubah di HP ini (kapalUbahMuatan) yang dikirim, supaya salinan lama di HP supervisor tidak
+// menimpa isian petugas yang lebih baru (isian petugas disimpan ke Data kapal oleh trigger di server).
 async function kirimMuatanKapal() {
-  const data = KAPAL.filter(x => 'muatan' in x || 'kapasitasKl' in x).map(x => ({ id: x.id, muatan: x.muatan || '', kapasitasKl: x.kapasitasKl == null ? '' : String(x.kapasitasKl) }));
+  const ubah = LS.get('kapalUbahMuatan', {}), data = KAPAL.filter(x => ubah[x.id]).map(x => ({ id: x.id, muatan: x.muatan || '', kapasitasKl: x.kapasitasKl == null ? '' : String(x.kapasitasKl) }));
   if (!data.length) return;
   const { error } = await sbS.rpc('simpan_muatan_kapal', { data });
   if (error?.code === 'PGRST202') { console.warn('Fungsi simpan_muatan_kapal belum dipasang di server', error); return; }
   if (error) throw error;
+  const u = LS.get('kapalUbahMuatan', {}); data.forEach(x => { delete u[x.id]; }); LS.set('kapalUbahMuatan', u);
 }
 let mendorong = null;
 function dorongAwan() { return (mendorong ||= dorong().finally(() => { mendorong = null; })); }
@@ -718,7 +719,7 @@ const chips = (p, opts, v, multi) => `<div class="chips" role="group">${opts.map
   return `<button type="button" class="chip" data-chip="${p}" data-val="${esc(val)}"${multi ? ' data-multi' : ''} aria-pressed="${on}">${esc(lab)}</button>`;
 }).join('')}</div>`;
 const yn = (p, v, a = 'Ya', b = 'Tidak', tone) => `<div class="yn${tone ? ' tone' : ''}" role="group"><button type="button" class="y" data-chip="${p}" data-val="ya" aria-pressed="${v === 'ya'}">${a}</button><button type="button" class="n" data-chip="${p}" data-val="tidak" aria-pressed="${v === 'tidak'}">${b}</button></div>`;
-const inp = (p, v, o = {}) => `<input id="${idOf(p)}" data-bind="${p}" type="${o.type || 'text'}" value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.re ? ' data-re' : ''}${o.type === 'number' ? ' inputmode="decimal"' : ''} autocomplete="off">`;
+const inp = (p, v, o = {}) => `<input id="${idOf(p)}" data-bind="${p}" type="${o.type || 'text'}" value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.re ? ' data-re' : ''}${o.im ? ` inputmode="${o.im}"` : o.type === 'number' ? ' inputmode="decimal"' : ''} autocomplete="off">`;
 const sel = (p, opts, v, o = {}) => `<select id="${idOf(p)}" data-bind="${p}"${o.re ? ' data-re' : ''}><option value="">Pilih…</option>${opts.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}"${val === v ? ' selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
 const ta = (p, v, ph = '') => `<textarea id="${idOf(p)}" data-bind="${p}" rows="3" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
 const fld = (label, inner, o = {}) => `<div class="fld">${o.for ? `<label for="${o.for}">` : '<div class="lbl">'}${esc(label)}${o.req ? ' <b class="req" aria-label="wajib">*</b>' : ''}${o.for ? '</label>' : '</div>'}${inner}${o.hint ? `<small>${esc(o.hint)}</small>` : ''}</div>`;
@@ -848,15 +849,30 @@ const temuanOf = r => (r.type === 'rutin' ? r.data.titik.reduce((n, t) => n + (t
 const mine = () => R.filter(r => r.kapalId === me.kapal);
 const openTamu = () => mine().filter(r => r.type === 'aktivitas' && r.akt === 'tamu' && !r.data.selesai);
 // Security level ISPS (1 normal, 2 meningkat, 3 khusus) — diisi ulang dari laporan rutin terakhir kapal ini.
+// Kapasitas KL yang diketik: "30.000" atau "30000" = 30000; koma desimal "2500,5" = 2500.5.
+const angkaKapasitas = v => { const t = String(v ?? '').trim().replace(/[.\s]/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? +t : NaN; };
+// Jenis/kapasitas muatan dari patroli petugas disimpan ke Data kapal (isian petugas menggantikan isian supervisor). Di server
+// trigger laporan_muatan_kapal yang menyimpannya; di HP ini langsung diperbarui supaya Laporan Voyage memakainya.
+function muatanKeDataKapal(h) {
+  const k = KAPAL.find(x => x.id === me?.kapal); if (!k || (!h.muatan && !h.kapasitasKl)) return;
+  if (h.muatan) k.muatan = h.muatan;
+  if (h.kapasitasKl) k.kapasitasKl = +h.kapasitasKl;
+  k.muatanOleh = namaP(me); k.muatanAt = new Date().toISOString();
+  LS.diam = true; try { LS.set('kapal', KAPAL); } finally { LS.diam = false; }
+}
 const lastSecLevel = () => mine().filter(r => r.type === 'rutin' && r.data.header.seclevel).sort(byCreated)[0]?.data.header.seclevel || '';
-// Data voyage di langkah Kondisi patroli (untuk Laporan Voyage): nomor voyage, jumlah crew, nama kapten, port asal, port tujuan.
-// Terisi dari patroli terakhir kapal ini (siapa pun petugasnya), tiap isian dari laporan terakhir yang mengisinya.
-const VOY_H = ['voyage', 'crew', 'kapten', 'asal', 'tujuan'];
+// Data voyage di langkah Kondisi patroli (untuk Laporan Voyage): nomor voyage, jumlah crew, nama kapten, port asal, port tujuan,
+// jenis muatan, kapasitas muatan (KL). Terisi dari patroli terakhir kapal ini (siapa pun petugasnya), tiap isian dari laporan
+// terakhir yang mengisinya; jenis/kapasitas muatan yang belum pernah diisi petugas diambil dari Data kapal (isian supervisor).
+const VOY_H = ['voyage', 'crew', 'kapten', 'asal', 'tujuan', 'muatan', 'kapasitasKl'];
 const lastVoy = () => {
   const rs = mine().filter(r => r.type === 'rutin').sort(byCreated), o = Object.fromEntries(VOY_H.map(k => [k, String(rs.find(r => String(r.data.header?.[k] ?? '').trim())?.data.header[k] ?? '')]));
   // Nomor voyage yang diganti petugas di form Loading/Discharge berlaku juga untuk patroli berikutnya (tidak diisi dua kali).
   const pat = rs.find(r => String(r.data.header?.voyage ?? '').trim()), akt = voyAktTerbaru();
   if (akt && (!pat || akt.data.mulai.at > pat.createdAt)) o.voyage = akt.data.mulai.voyage.trim();
+  const k = KAPAL.find(x => x.id === me?.kapal);
+  if (!o.muatan) o.muatan = k?.muatan || '';
+  if (!o.kapasitasKl) o.kapasitasKl = k?.kapasitasKl ? String(k.kapasitasKl) : '';
   return o;
 };
 // Loading/Discharge terbaru kapal ini yang mencatat nomor voyage.
@@ -864,7 +880,7 @@ const voyAktTerbaru = () => mine().filter(r => r.type === 'aktivitas' && String(
 // Nomor voyage yang sedang berlaku: draf patroli di HP ini bila ada, lalu laporan patroli terakhir.
 const voyageSekarang = () => (me && LS.get(draftKey())?.h?.voyage?.trim()) || lastVoy().voyage;
 // Baris data voyage di detail laporan patroli (laporan lama tanpa data voyage: tidak tampil).
-const voyKv = h => (h?.voyage ? `<dt>Nomor voyage</dt><dd>${esc(h.voyage)}</dd>${h.crew ? `<dt>Crew on board</dt><dd>${esc(h.crew)} orang</dd>` : ''}${h.kapten ? `<dt>Kapten kapal</dt><dd>${esc(h.kapten)}</dd>` : ''}${h.asal ? `<dt>Port asal</dt><dd>${esc(h.asal)}</dd>` : ''}${h.tujuan ? `<dt>Port tujuan</dt><dd>${esc(h.tujuan)}</dd>` : ''}` : '');
+const voyKv = h => (h?.voyage ? `<dt>Nomor voyage</dt><dd>${esc(h.voyage)}</dd>${h.crew ? `<dt>Crew on board</dt><dd>${esc(h.crew)} orang</dd>` : ''}${h.kapten ? `<dt>Kapten kapal</dt><dd>${esc(h.kapten)}</dd>` : ''}${h.asal ? `<dt>Port asal</dt><dd>${esc(h.asal)}</dd>` : ''}${h.tujuan ? `<dt>Port tujuan</dt><dd>${esc(h.tujuan)}</dd>` : ''}${h.muatan || h.kapasitasKl ? `<dt>Muatan</dt><dd>${esc([h.muatan, angkaKapasitas(h.kapasitasKl) > 0 ? teksKL(angkaKapasitas(h.kapasitasKl)) : ''].filter(Boolean).join(' · '))}</dd>` : ''}` : '');
 const secPill = l => (l ? `<span class="pill ${l === '3' ? 'bad' : l === '2' ? 'warn' : 'ok'}">Security Level ${esc(l)}</span>` : '');
 const lastLokasi = () => { const r = mine().sort(byCreated).find(x => x.type === 'rutin' || x.type === 'aktivitas'); return r ? (r.type === 'rutin' ? r.data.header.lokasi : r.data.mulai.lokasi) : ''; };
 const fmtVal = v => (Array.isArray(v) ? v.join(', ') : v === 'ya' ? 'Ya' : v === 'tidak' ? 'Tidak' : v);
@@ -1135,7 +1151,7 @@ let dtimer; const saveDraftSoon = () => { clearTimeout(dtimer); dtimer = setTime
 const newRutin = (key, tanggal) => ({
   kind: 'rutin', v: 2, kapal: me.kapal, key, tanggal, step: 0, setuju: '',
   h: { kondisi: K_LABEL[kondisiJalan(mine())?.akt] || '', lokasi: '', cuaca: '', seclevel: lastSecLevel(), ...lastVoy() },
-  tk: TITIK.map(T => T.key), t: TITIK.map(titikBaru),
+  tk: TITIK.map(T => T.key), t: TITIK.map(titikBaru), voyAsal: lastVoy(),
 });
 const itemsOf = (T, f = F) => T.items.filter(it => !it[2] || (it[2] === 's' ? K_SANDAR.includes(f.h.kondisi) : f.key === 'malam'));
 // Butir yang tidak sesuai (+ "temuan lain") → masing-masing punya blok 5W 1H sendiri.
@@ -1164,6 +1180,7 @@ function errRutin(st) {
     if (!String(F.h.voyage || '').trim()) e.push('Nomor voyage');
     if (!(Number.isInteger(num(F.h.crew)) && num(F.h.crew) > 0)) e.push('Crew on board (jumlah orang)');
     if (!String(F.h.kapten || '').trim()) e.push('Nama kapten kapal');
+    if (String(F.h.kapasitasKl || '').trim() && !(angkaKapasitas(F.h.kapasitasKl) > 0)) e.push('Kapasitas muatan harus angka KL, mis. 30000');
   } else if (st <= NT()) {
     const i = st - 1, T = TITIK[i], t = F.t[i];
     if (T.cctv) {
@@ -1267,7 +1284,9 @@ ${dariLoading ? `<p class="callout">${ic('check', 16)} Nomor voyage ${esc(run.da
 ${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
 <div class="grid2">${fi('Crew on board', 'h.crew', h.crew, { req: 1, type: 'number', ph: 'Jumlah orang' })}${fi('Nama kapten kapal', 'h.kapten', h.kapten, { req: 1, ph: 'Nama nakhoda' })}</div>
 <div class="grid2">${fi('Port asal', 'h.asal', h.asal, { list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
-<small class="note-s">Port asal dan port tujuan boleh dikosongkan. Port asal yang kosong diambil dari lokasi Loading.</small></section>`;
+<small class="note-s">Port asal dan port tujuan boleh dikosongkan. Port asal yang kosong diambil dari lokasi Loading.</small>
+<div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
+<small class="note-s">Spesifikasi kapal. Isian ini disimpan ke Data kapal dan menggantikan isian supervisor.</small></section>`;
 }
 // nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
 function stepTitik(i, nav = {}) {
@@ -1300,9 +1319,10 @@ function vRutin(key, step) {
   if (F?.kind === 'rutin') cocokkan(F);
   if (!F || F.kind !== 'rutin' || F.key !== key || F.tanggal !== s.tanggal) { F = draftFor(key, s.tanggal) || newRutin(key, s.tanggal); applyEnv(); }
   if (VOY_H.some(k => F.h[k] === undefined)) { const v = lastVoy(); VOY_H.forEach(k => { F.h[k] ??= v[k]; }); }
-  { // Nomor voyage diganti di form Loading/Discharge setelah draf ini dibuat: draf ikut, selama petugas belum mengubahnya sendiri.
-    const v = lastVoy().voyage, lp = String(mine().filter(r => r.type === 'rutin').sort(byCreated)[0]?.data.header?.voyage ?? '').trim();
-    if (v && voyKey(F.h.voyage) !== voyKey(v) && voyKey(F.h.voyage) === voyKey(lp)) F.h.voyage = v;
+  { // Data voyage berubah setelah draf ini dibuka (rekan mengirim patroli, nomor voyage diganti di form Loading, supervisor
+    // mengisi Data kapal): isian yang belum diubah petugas ikut nilai terbaru. voyAsal = nilai isian saat terisi otomatis.
+    const v = lastVoy(), asal = F.voyAsal ||= Object.fromEntries(VOY_H.map(k => [k, String(F.h[k] ?? '')]));
+    VOY_H.forEach(k => { if (String(F.h[k] ?? '') === String(asal[k] ?? '') && String(v[k] ?? '') !== String(asal[k] ?? '') && String(v[k] ?? '').trim()) { F.h[k] = v[k]; asal[k] = v[k]; } });
   }
   // Aktivitas kapal tidak diisi di patroli: selalu mengikuti yang tercatat di Beranda (menentukan butir khusus sandar).
   { const run = kondisiJalan(mine()); F.h.kondisi = run ? K_LABEL[run.akt] || aktNama(run) : ''; }
@@ -1355,7 +1375,9 @@ async function kirimRutin() {
   const pos = posisi();
   // Aktivitas kapal saat patroli dikirim (dicatat dari Beranda, tidak diisi di patroli).
   const { akm, aks, ...hdr } = F.h, run = kondisiJalan(mine()), akRecs = [];
-  ['voyage', 'kapten', 'asal', 'tujuan'].forEach(k => { hdr[k] = String(hdr[k] || '').trim().replace(/\s+/g, ' '); });
+  ['voyage', 'kapten', 'asal', 'tujuan', 'muatan'].forEach(k => { hdr[k] = String(hdr[k] || '').trim().replace(/\s+/g, ' '); });
+  hdr.kapasitasKl = angkaKapasitas(hdr.kapasitasKl) > 0 ? String(angkaKapasitas(hdr.kapasitasKl)) : '';
+  muatanKeDataKapal(hdr);
   hdr.kondisi = run ? K_LABEL[run.akt] || aktNama(run) : '';
   if (run) hdr.aktId = run.id;
   rec.data = { key: F.key, tanggal: F.tanggal, terlambat: new Date() >= si.end, header: hdr, titik: TITIK.map((T, i) => {
@@ -2719,7 +2741,7 @@ const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShi
 // lebih awal) sampai voyage berikutnya dimulai; voyage terakhir masih berjalan. Bisa diunduh kapan saja.
 // FORMAT DOMKER di WhatsApp = Laporan Voyage semua kapal. Laporan Harian tetap ada (Riwayat dan halaman Laporan).
 const JUDUL_LV = ['LAPORAN VOYAGE KEGIATAN PENGAWALAN DAN PENGAWASAN', 'CARGO, BUNKER KAPAL SUB HOLDING DOWNSTREAM'];
-const LV_VERSI = 5; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
+const LV_VERSI = 6; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
 const voyKey = v => String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
 // Voyage satu kapal dari laporan di HP, urut mulai: [{ key, label, pats, mulai (ms), akhir (ms; null = voyage terakhir) }].
 // Patroli tanpa nomor voyage (dikirim sebelum isian voyage ada, atau dari HP yang belum diperbarui) ikut voyage bernomor yang
@@ -2779,7 +2801,9 @@ function dataVoyage(kid, key, penyusun) {
   const tibaDi = tibaAt ? akt.find(r => r.akt !== 'berlayar' && r.data.mulai.at >= tibaAt)?.data.mulai.lokasi || '' : '';
   const portTujuan = akhirIsi('tujuan') || tibaDi || discharge[discharge.length - 1]?.data.mulai.lokasi || '';
   // Muatan = spesifikasi kapal dari Data kapal (jenis muatan dan kapasitas KL), bukan laporan muatan.
-  const kapKL = kapasitasKapal(kid), muatan = [kAktif?.muatan, kapKL ? teksKL(kapKL) : ''].filter(Boolean).join(' · ');
+  // Isian petugas di patroli voyage ini dipakai lebih dulu; bila belum ada, dari Data kapal.
+  const kapKL = angkaKapasitas(akhirIsi('kapasitasKl')) > 0 ? angkaKapasitas(akhirIsi('kapasitasKl')) : kapasitasKapal(kid);
+  const muatan = [akhirIsi('muatan') || kAktif?.muatan, kapKL ? teksKL(kapKL) : ''].filter(Boolean).join(' · ');
   const crew = akhirIsi('crew'), kapten = akhirIsi('kapten');
 
   // Shift patroli dalam rentang voyage yang sudah berakhir (untuk patroli tidak dilaporkan).
@@ -2901,7 +2925,7 @@ function dataVoyage(kid, key, penyusun) {
 }
 // Sidik isi Laporan Voyage (lihat sidikHarian). Voyage yang masih berjalan dibuat ulang tiap shift (durasi "sampai laporan dibuat").
 function sidikVoyage(d) {
-  const sn = slotNow(), t = JSON.stringify([LV_VERSI, sprin(), d.k.muatan ?? '', d.k.kapasitasKl ?? '', d.penyusun, d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.stSlot, d.berjalan ? `${sn.tanggal}|${sn.key}` : '']);
+  const sn = slotNow(), t = JSON.stringify([LV_VERSI, sprin(), d.muatan, kapasitasKapal(d.k.id) ?? '', d.penyusun, d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.stSlot, d.berjalan ? `${sn.tanggal}|${sn.key}` : '']);
   let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16);
 }
@@ -3103,6 +3127,7 @@ ${f('nama', 'Nama kapal', { req: 1, ph: 'Contoh: MT Arunika' })}${f('jenis', 'Je
 <div class="fld"><label class="lbl" for="k-lokasiJaga">Start location</label><input id="k-lokasiJaga" name="lokasiJaga" value="${esc(d.lokasiJaga || '')}" list="dl-pel" autocomplete="off" placeholder="Pilih atau ketik lokasi"><small>Tempat kapal mulai dijaga</small></div>
 <div class="grid2">${f('imo', 'Nomor IMO', { ph: '7 angka', im: 'numeric' })}${f('callsign', 'Call sign', { ph: 'Contoh: PNAB' })}</div>
 <div class="grid2">${f('muatan', 'Jenis muatan', { ph: 'Pilih atau ketik', list: 'dl-muatan' })}${f('kapasitasKl', 'Kapasitas muatan (KL)', { ph: 'Contoh: 30000', im: 'decimal' })}</div>${dl('dl-muatan', MUATAN)}
+<small class="note-s kmuat">${k?.muatanOleh ? `Diisi petugas ${esc(k.muatanOleh)}${k.muatanAt ? ` pada ${tgl(k.muatanAt)} ${hm(k.muatanAt)}` : ''}. ` : ''}Petugas mengisi jenis dan kapasitas muatan di langkah Kondisi patroli; isian petugas menggantikan isian di sini.</small>
 <div class="fld"><span class="lbl" id="k-rute-l">Rute</span><ol class="krute" aria-labelledby="k-rute-l">${rute.map(stop).join('')}</ol>${dl('dl-pel', PELABUHAN)}
 <button type="button" class="btn sm ghost kr-add" data-act="kapalRuteAdd">${ic('plus', 18)} Tambah pelabuhan</button><small>Urutkan dari pelabuhan asal sampai tujuan. Boleh lebih dari 2 pelabuhan.</small></div>
 <div class="row-btns"><button type="button" class="btn ghost" data-act="closeMenu">Batal</button><button type="submit" class="btn primary grow">${ic('check', 18)} ${k ? 'Simpan perubahan' : 'Tambah kapal'}</button></div></form>`;
@@ -3143,12 +3168,17 @@ function simpanKapalForm(form) {
   // Start onboard (tanggal atau jam) yang diubah supervisor: jam diganti isian supervisor, nama petugas pencatat dihapus,
   // dan kapal ini ditandai supaya start onboard-nya ikut dikirim ke server (lihat dorong).
   const ubahTgl = !tglSama || (!!v.mulaiJaga && v.jamJaga !== jamLama), ubahLok = (k?.lokasiJaga || '') !== v.lokasiJaga;
+  // Muatan diubah supervisor (dicek sebelum isian disalin ke kapal): dikirim ke server lewat kirimMuatanKapal, keterangan
+  // "diisi petugas" dihapus.
+  const ubahMuat = (k?.muatan || '') !== v.muatan || String(k?.kapasitasKl ?? '') !== String(v.kapasitasKl);
   Reflect.deleteProperty(v, 'jamJaga');
   if (k && ubahTgl) { Reflect.deleteProperty(k, 'mulaiJagaAt'); Reflect.deleteProperty(k, 'mulaiJagaOleh'); }
   if (ubahTgl && at) v.mulaiJagaAt = at.toISOString();
   if (!v.mulaiJaga) Reflect.deleteProperty(v, 'mulaiJaga');
   if (!v.lokasiJaga) Reflect.deleteProperty(v, 'lokasiJaga');
   if (k) { ['bendera', 'mulaiJaga', 'lokasiJaga'].forEach(p => Reflect.deleteProperty(k, p)); Object.assign(k, v); } else KAPAL.push({ id: nid, ...v });
+  if (k && ubahMuat) { Reflect.deleteProperty(k, 'muatanOleh'); Reflect.deleteProperty(k, 'muatanAt'); }
+  if (CLOUD && ubahMuat) { const u = LS.get('kapalUbahMuatan', {}); u[nid] = 1; LS.set('kapalUbahMuatan', u); }
   if (CLOUD && (ubahTgl || ubahLok)) { const u = LS.get('kapalUbahJaga', {}); u[nid] = { tgl: !!(u[nid]?.tgl || ubahTgl), lok: !!(u[nid]?.lok || ubahLok) }; LS.set('kapalUbahJaga', u); }
   simpanKapal(); $('#menu').close(); render(); toast(k ? `Data ${v.nama} disimpan` : `${v.nama} ditambahkan`);
 }
