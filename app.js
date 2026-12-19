@@ -2326,7 +2326,8 @@ const stWa = x => (x.rep ? 'Sudah patroli' : x.tol ? `Toleransi onboard (${tolKe
 const JUDUL_WA = 'LAPORAN HARIAN PAM KAPAL OPERASIONAL';
 // Penerima laporan WhatsApp, ditulis di bawah judul.
 const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. Manager HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
-// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri. Kelompok
+// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri; total temuan
+// ditulis sebelum kelompok Belum onboard. Kelompok
 // Toleransi onboard (kapal onboard di tengah shift, tidak wajib lapor) hanya ditulis bila ada kapalnya.
 // Aktivitas kapal tidak ditulis di teks; rinciannya ada di PDF yang dikirim bersama teks.
 function teksWa(d) {
@@ -2336,9 +2337,9 @@ function teksWa(d) {
     `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
     '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}`),
     '', ...daftar('*Belum Selesai Patroli*', d.patroli.filter(x => !x.rep && !x.off), x => x.k.nama),
+    '', `total temuan ${d.tem}`,
     '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off && !x.tol), x => x.k.nama),
-    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)})`)] : []),
-    '', `total temuan ${d.tem}`].join('\n');
+    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)})`)] : [])].join('\n');
 }
 // PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
 async function pdfShift(d) {
