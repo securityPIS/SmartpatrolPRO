@@ -838,14 +838,14 @@ const mine = () => R.filter(r => r.kapalId === me.kapal);
 const openTamu = () => mine().filter(r => r.type === 'aktivitas' && r.akt === 'tamu' && !r.data.selesai);
 // Security level ISPS (1 normal, 2 meningkat, 3 khusus) — diisi ulang dari laporan rutin terakhir kapal ini.
 const lastSecLevel = () => mine().filter(r => r.type === 'rutin' && r.data.header.seclevel).sort(byCreated)[0]?.data.header.seclevel || '';
-// Data voyage di langkah Kondisi patroli (untuk Laporan Voyage): nomor voyage, jumlah crew, nama kapten, port tujuan.
+// Data voyage di langkah Kondisi patroli (untuk Laporan Voyage): nomor voyage, jumlah crew, nama kapten, port asal, port tujuan.
 // Terisi dari patroli terakhir kapal ini (siapa pun petugasnya), tiap isian dari laporan terakhir yang mengisinya.
-const VOY_H = ['voyage', 'crew', 'kapten', 'tujuan'];
+const VOY_H = ['voyage', 'crew', 'kapten', 'asal', 'tujuan'];
 const lastVoy = () => { const rs = mine().filter(r => r.type === 'rutin').sort(byCreated); return Object.fromEntries(VOY_H.map(k => [k, String(rs.find(r => String(r.data.header?.[k] ?? '').trim())?.data.header[k] ?? '')])); };
 // Nomor voyage yang sedang berlaku: draf patroli di HP ini bila ada, lalu laporan patroli terakhir.
 const voyageSekarang = () => (me && LS.get(draftKey())?.h?.voyage?.trim()) || lastVoy().voyage;
 // Baris data voyage di detail laporan patroli (laporan lama tanpa data voyage: tidak tampil).
-const voyKv = h => (h?.voyage ? `<dt>Nomor voyage</dt><dd>${esc(h.voyage)}</dd>${h.crew ? `<dt>Crew on board</dt><dd>${esc(h.crew)} orang</dd>` : ''}${h.kapten ? `<dt>Kapten kapal</dt><dd>${esc(h.kapten)}</dd>` : ''}${h.tujuan ? `<dt>Port tujuan</dt><dd>${esc(h.tujuan)}</dd>` : ''}` : '');
+const voyKv = h => (h?.voyage ? `<dt>Nomor voyage</dt><dd>${esc(h.voyage)}</dd>${h.crew ? `<dt>Crew on board</dt><dd>${esc(h.crew)} orang</dd>` : ''}${h.kapten ? `<dt>Kapten kapal</dt><dd>${esc(h.kapten)}</dd>` : ''}${h.asal ? `<dt>Port asal</dt><dd>${esc(h.asal)}</dd>` : ''}${h.tujuan ? `<dt>Port tujuan</dt><dd>${esc(h.tujuan)}</dd>` : ''}` : '');
 const secPill = l => (l ? `<span class="pill ${l === '3' ? 'bad' : l === '2' ? 'warn' : 'ok'}">Security Level ${esc(l)}</span>` : '');
 const lastLokasi = () => { const r = mine().sort(byCreated).find(x => x.type === 'rutin' || x.type === 'aktivitas'); return r ? (r.type === 'rutin' ? r.data.header.lokasi : r.data.mulai.lokasi) : ''; };
 const fmtVal = v => (Array.isArray(v) ? v.join(', ') : v === 'ya' ? 'Ya' : v === 'tidak' ? 'Tidak' : v);
@@ -1243,10 +1243,11 @@ function voyageFields(h) {
   const baru = run?.akt === 'loading' && (!lastRep || run.data.mulai.at > lastRep.createdAt);
   const sama = k => !!h[k] && String(h[k]).trim() === last[k].trim();
   return `<section class="kd voy"><h3 class="kd-h">${ic('unberth', 18)} Data voyage<small>Untuk Laporan Voyage. Terisi dari patroli sebelumnya; ubah hanya bila berganti.</small></h3>
-${baru ? `<p class="callout warn">${ic('alert', 16)} Loading baru dimulai ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Apakah ini voyage baru? Periksa nomor voyage.</p>` : ''}
+${baru ? `<p class="callout warn">${ic('alert', 16)} Loading baru dimulai ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Apakah ini voyage baru? Periksa nomor voyage, port asal, dan port tujuan.</p>` : ''}
 ${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
 <div class="grid2">${fi('Crew on board', 'h.crew', h.crew, { req: 1, type: 'number', ph: 'Jumlah orang' })}${fi('Nama kapten kapal', 'h.kapten', h.kapten, { req: 1, ph: 'Nama nakhoda' })}</div>
-${fi('Port tujuan', 'h.tujuan', h.tujuan, { list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan', hint: 'Boleh dikosongkan bila belum diketahui.' })}</section>`;
+<div class="grid2">${fi('Port asal', 'h.asal', h.asal, { list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
+<small class="note-s">Port asal dan port tujuan boleh dikosongkan. Port asal yang kosong diambil dari lokasi Loading.</small></section>`;
 }
 // nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
 function stepTitik(i, nav = {}) {
@@ -1330,7 +1331,7 @@ async function kirimRutin() {
   const pos = posisi();
   // Aktivitas kapal saat patroli dikirim (dicatat dari Beranda, tidak diisi di patroli).
   const { akm, aks, ...hdr } = F.h, run = kondisiJalan(mine()), akRecs = [];
-  ['voyage', 'kapten', 'tujuan'].forEach(k => { hdr[k] = String(hdr[k] || '').trim().replace(/\s+/g, ' '); });
+  ['voyage', 'kapten', 'asal', 'tujuan'].forEach(k => { hdr[k] = String(hdr[k] || '').trim().replace(/\s+/g, ' '); });
   hdr.kondisi = run ? K_LABEL[run.akt] || aktNama(run) : '';
   if (run) hdr.aktId = run.id;
   rec.data = { key: F.key, tanggal: F.tanggal, terlambat: new Date() >= si.end, header: hdr, titik: TITIK.map((T, i) => {
@@ -2668,7 +2669,7 @@ const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShi
 // lebih awal) sampai voyage berikutnya dimulai; voyage terakhir masih berjalan. Bisa diunduh kapan saja.
 // FORMAT DOMKER di WhatsApp = Laporan Voyage semua kapal. Laporan Harian tetap ada (Riwayat dan halaman Laporan).
 const JUDUL_LV = ['LAPORAN VOYAGE KEGIATAN PENGAWALAN DAN PENGAWASAN', 'CARGO, BUNKER KAPAL SUB HOLDING DOWNSTREAM'];
-const LV_VERSI = 2; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
+const LV_VERSI = 3; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
 const voyKey = v => String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
 // Voyage satu kapal dari laporan di HP, urut mulai: [{ key, label, pats, mulai (ms), akhir (ms; null = voyage terakhir) }].
 // Patroli tanpa nomor voyage (dikirim sebelum isian voyage ada, atau dari HP yang belum diperbarui) ikut voyage bernomor yang
@@ -2720,7 +2721,8 @@ function dataVoyage(kid, key, penyusun) {
 
   // Pelabuhan, keberangkatan, kedatangan, muatan.
   const ofAkt = t => akt.filter(r => r.akt === t), loading = ofAkt('loading'), discharge = ofAkt('discharge'), layar = ofAkt('berlayar');
-  const portAsal = loading[0]?.data.mulai.lokasi || layar.find(r => di(r.data.mulai.at))?.data.mulai.lokasi || pats[0]?.data.header?.lokasi || '';
+  // Port asal: isian petugas (langkah Kondisi); kosong = lokasi Loading, lalu lokasi mulai Berlayar, lalu lokasi patroli pertama.
+  const portAsal = akhirIsi('asal') || loading[0]?.data.mulai.lokasi || layar.find(r => di(r.data.mulai.at))?.data.mulai.lokasi || pats[0]?.data.header?.lokasi || '';
   const layarDlm = layar.filter(r => di(r.data.mulai.at));
   const berangkat = (loading.length ? layarDlm.find(r => r.data.mulai.at >= loading[0].data.mulai.at) : null) || layarDlm[0] || layar[0] || null;
   const layarAkhir = layar[layar.length - 1], tibaAt = layarAkhir?.data.selesai?.at || null;
@@ -2810,7 +2812,9 @@ function dataVoyage(kid, key, penyusun) {
   // Ringkasan voyage: rute, durasi, kondisi keamanan per kegiatan.
   const rute = []; const tambah = t => { if (t && rute[rute.length - 1] !== t) rute.push(t); };
   tambah(portAsal);
-  akt.filter(r => r.akt !== 'berlayar' && di(r.data.mulai.at)).forEach(r => tambah(r.akt === 'jangkar' ? (r.data.mulai.lokasi ? `labuh jangkar ${r.data.mulai.lokasi}` : 'labuh jangkar') : r.data.mulai.lokasi));
+  // Port asal diisi petugas: Loading pertama sebelum keberangkatan dianggap bagian dari port asal (tidak ditulis dua kali).
+  const muatAsal = akhirIsi('asal') && loading[0] && (!berangkat || loading[0].data.mulai.at <= berangkat.data.mulai.at) ? loading[0] : null;
+  akt.filter(r => r.akt !== 'berlayar' && r !== muatAsal && di(r.data.mulai.at)).forEach(r => tambah(r.akt === 'jangkar' ? (r.data.mulai.lokasi ? `labuh jangkar ${r.data.mulai.lokasi}` : 'labuh jangkar') : r.data.mulai.lokasi));
   if (portTujuan && !rute.includes(portTujuan)) rute.push(`${portTujuan}${tibaAt ? '' : ' (tujuan)'}`);
   const durasi = !berangkat ? 'Kapal belum berangkat (belum ada catatan berlayar dalam voyage ini).'
     : tibaAt ? `Berangkat ${jamV(berangkat.data.mulai.at)}${portAsal ? ` dari ${portAsal}` : ''}, tiba ${jamV(tibaAt)}${tibaDi || portTujuan ? ` di ${tibaDi || portTujuan}` : ''}: total ${durHari(new Date(tibaAt) - new Date(berangkat.data.mulai.at))}.`
