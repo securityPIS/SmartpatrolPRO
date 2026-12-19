@@ -1180,7 +1180,10 @@ function errRutin(st) {
     if (!String(F.h.voyage || '').trim()) e.push('Nomor voyage');
     if (!(Number.isInteger(num(F.h.crew)) && num(F.h.crew) > 0)) e.push('Crew on board (jumlah orang)');
     if (!String(F.h.kapten || '').trim()) e.push('Nama kapten kapal');
-    if (String(F.h.kapasitasKl || '').trim() && !(angkaKapasitas(F.h.kapasitasKl) > 0)) e.push('Kapasitas muatan harus angka KL, mis. 30000');
+    if (!String(F.h.asal || '').trim()) e.push('Port asal');
+    if (!String(F.h.tujuan || '').trim()) e.push('Port tujuan');
+    if (!String(F.h.kapasitasKl || '').trim()) e.push('Kapasitas muatan (KL)');
+    else if (!(angkaKapasitas(F.h.kapasitasKl) > 0)) e.push('Kapasitas muatan harus angka KL, mis. 30000');
   } else if (st <= NT()) {
     const i = st - 1, T = TITIK[i], t = F.t[i];
     if (T.cctv) {
@@ -1283,9 +1286,8 @@ function voyageFields(h) {
 ${dariLoading ? `<p class="callout">${ic('check', 16)} Nomor voyage ${esc(run.data.mulai.voyage.trim())} diambil dari Loading ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Periksa port asal dan port tujuan.</p>` : baru ? `<p class="callout warn">${ic('alert', 16)} Loading baru dimulai ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Apakah ini voyage baru? Periksa nomor voyage, port asal, dan port tujuan.</p>` : ''}
 ${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
 <div class="grid2">${fi('Crew on board', 'h.crew', h.crew, { req: 1, type: 'number', ph: 'Jumlah orang' })}${fi('Nama kapten kapal', 'h.kapten', h.kapten, { req: 1, ph: 'Nama nakhoda' })}</div>
-<div class="grid2">${fi('Port asal', 'h.asal', h.asal, { list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
-<small class="note-s">Port asal dan port tujuan boleh dikosongkan. Port asal yang kosong diambil dari lokasi Loading.</small>
-<div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
+<div class="grid2">${fi('Port asal', 'h.asal', h.asal, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
+<div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { req: 1, im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
 <small class="note-s">Spesifikasi kapal. Isian ini disimpan ke Data kapal dan menggantikan isian supervisor.</small></section>`;
 }
 // nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
