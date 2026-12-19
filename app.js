@@ -208,24 +208,37 @@ const JENIS_KAPAL = ['Oil Tanker', 'Product Tanker', 'Chemical Tanker', 'LPG Car
 
 /* ---------- Start onboard ---------- */
 // Kapal tanpa start onboard = belum ada petugas di atas kapal: tampil "Belum onboard" dan patrolinya tidak dihitung
-// sebagai tidak lapor. Start onboard diisi supervisor (Data kapal) atau dicatat petugas (tombol Mulai onboard; sebelum itu
-// petugas tidak bisa mengisi laporan, lihat kunciOnb). mulaiJagaAt = jam yang dicatat petugas; kosong = diisi supervisor (tanggal saja).
-// Jam onboard dari petugas, hanya bila tanggalnya cocok dengan start onboard (tanggal yang diubah supervisor tidak punya jam).
+// sebagai tidak lapor. Start onboard (tanggal + jam) diisi supervisor (Data kapal) atau dicatat petugas (tombol Mulai onboard;
+// sebelum itu petugas tidak bisa mengisi laporan, lihat kunciOnb). mulaiJaga = tanggal, mulaiJagaAt = tanggal + jam onboard.
+// Data lama dari supervisor hanya bertanggal (tanpa mulaiJagaAt).
+// Jam onboard, hanya bila tanggalnya cocok dengan start onboard.
 const jamOnb = k => { const at = k?.mulaiJaga && k.mulaiJagaAt && new Date(k.mulaiJagaAt); return at && !isNaN(at) && ymd(at) === k.mulaiJaga ? at : null; };
 const onboardAt = k => (k?.mulaiJaga ? jamOnb(k) || fromYmd(k.mulaiJaga) : null);
 const sudahOnboard = (k, t = new Date()) => { const a = onboardAt(k); return !!a && a <= t; };
-// Shift wajib dilaporkan sejak kapal onboard; shift sebelumnya = Belum onboard. Jam dicatat petugas: shift yang berakhir
-// setelah jam itu. Tanggal saja (diisi supervisor): shift bertanggal start onboard dan sesudahnya (Shift 2 tanggal
-// sebelumnya, 18.00–06.00, tidak ikut walau berakhir di tanggal start).
+// Shift wajib dilaporkan bila kapal sudah onboard saat shift dimulai; shift yang selesai sebelum onboard = Belum onboard
+// (bukan terlewat). Shift yang sedang berjalan saat kapal onboard = Toleransi onboard (tolShift): tidak wajib dan tidak
+// dihitung tidak lapor, tapi petugas boleh mengisi dan mengirimnya; laporan yang dikirim dihitung seperti biasa.
+// Contoh: onboard 10.30 = Shift 1 Toleransi onboard, Shift 2 wajib. Onboard tepat 06.00/18.00 = shift itu wajib.
+// Tanggal saja (data lama): shift bertanggal start onboard dan sesudahnya wajib (Shift 2 tanggal sebelumnya, 18.00–06.00,
+// tidak ikut walau berakhir di tanggal start); tanpa Toleransi onboard.
 const wajibShift = (k, si) => {
   if (!k?.mulaiJaga) return false;
   const j = jamOnb(k);
-  return j ? j < si.end : ymd(si.start) >= k.mulaiJaga;
+  return j ? j <= si.start : ymd(si.start) >= k.mulaiJaga;
 };
+const tolShift = (k, si) => { const j = jamOnb(k); return !!j && j > si.start && j < si.end; };
+// Kapal sudah onboard (seluruh atau sebagian) pada shift ini: wajib atau Toleransi onboard.
+const onbShift = (k, si) => wajibShift(k, si) || tolShift(k, si);
+// Keterangan untuk Toleransi onboard, mis. "onboard 10.30".
+const tolKet = k => `onboard ${hm(jamOnb(k))}`;
 // Kapal yang sudah dihapus (kapalLap) tidak punya data onboard: statusnya dihitung seperti biasa.
 const wajibLap = (k, si) => !KAPAL.some(x => x.id === k.id) || wajibShift(k, si);
-const tglOnb = k => fromYmd(k.mulaiJaga).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-const onbOleh = k => (k.mulaiJagaOleh ? `Dicatat ${k.mulaiJagaOleh}${k.mulaiJagaAt ? ` pukul ${hm(k.mulaiJagaAt)}` : ''}` : 'Diisi supervisor');
+const onbLap = (k, si) => wajibLap(k, si) || tolShift(k, si);
+// Start onboard untuk ditampilkan: tanggal dan jam, mis. "18 Des 2026, 19.30" (data lama tanpa jam: tanggal saja).
+const tglOnb = k => { const j = jamOnb(k); return fromYmd(k.mulaiJaga).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) + (j ? `, ${hm(j)}` : ''); };
+const onbOleh = k => (k.mulaiJagaOleh ? `Dicatat ${k.mulaiJagaOleh}` : 'Diisi supervisor');
+// Nilai <input type="time"> (HH:MM) dari sebuah waktu.
+const jamIsi = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // Petugas mencatat start onboard lewat tombol Mulai onboard: langsung berlaku di HP ini, lalu dikirim ke server (fungsi mulai_onboard).
 // Tanpa sinyal: diantre di HP (onbAntri) dan dikirim saat ada sinyal. Server tidak menimpa start onboard yang sudah ada.
 function terapkanOnb(rec) {
@@ -284,7 +297,7 @@ function onbSheet(err = '', v = null) {
   m.innerHTML = `<div class="grab"></div><form class="onbform" data-form="onb" novalidate>
 <div class="sheet-h"><b>Mulai onboard</b><small>${esc(k.nama)} ∙ ${esc(namaP(me))}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
-<p class="note-s onb-n">Catat kapan Anda mulai berjaga di atas kapal ini.</p>
+<p class="note-s onb-n">Catat tanggal dan jam Anda mulai berjaga di atas kapal ini. Shift yang sedang berjalan pada jam itu tercatat Toleransi onboard: tidak wajib dilaporkan, tapi boleh diisi. Shift sesudahnya wajib.</p>
 <div class="grid2"><div class="fld"><label class="lbl" for="onb-tgl">Tanggal <b class="req">*</b></label><input id="onb-tgl" name="tgl" type="date" value="${esc(d.tgl)}" min="${geserHari(ymd(now), -31)}" max="${ymd(now)}"></div>
 <div class="fld"><label class="lbl" for="onb-jam">Jam <b class="req">*</b></label><input id="onb-jam" name="jam" type="time" value="${esc(d.jam)}"></div></div>
 <div class="fld"><label class="lbl" for="onb-lok">Lokasi</label><input id="onb-lok" name="lokasi" value="${esc(d.lokasi)}" list="dl-pel" autocomplete="off" placeholder="Pelabuhan / perairan"><small>Terisi dari GPS bila ada; bisa diubah.</small></div>${dl('dl-pel', PELABUHAN)}
@@ -1017,12 +1030,14 @@ function beranda(c) {
   const lewat = !cur && now >= si.end, dr = !cur && !ro && (lewat ? draftLama : draftFor)(sel, s.tanggal), jl = !cur && ro ? jalanOf(k.id, sel, s.tanggal) : null;
   const states = cur ? Object.fromEntries(cur.data.titik.map(t => [t.key, t.status])) : dr ? Object.fromEntries(TITIK.map((T, i) => [T.key, statusTitik(i, dr)])) : jl || {};
   // Kartu shift = pemilih shift; daftar titik di bawahnya mengikuti shift yang dipilih.
-  // Shift sebelum kapal onboard: "Belum onboard", bukan terlewat. kunci = HP petugas kapal yang belum onboard: titik patroli,
+  // Shift sebelum kapal onboard: "Belum onboard", bukan terlewat. Shift yang sedang berjalan saat kapal onboard: "Toleransi
+  // onboard" (tidak wajib, tetap bisa diisi sampai shift selesai). kunci = HP petugas kapal yang belum onboard: titik patroli,
   // peta titik, dan tombol aktivitas terkunci sampai petugas menekan Mulai onboard.
-  const kunci = !ro && !k.mulaiJaga, bebas = (x, rep) => !rep && !wajibLap(k, x) && (ro || kunci || now >= x.end);
+  const kunci = !ro && !k.mulaiJaga, bebas = (x, rep) => !rep && !tolShift(k, x) && !wajibLap(k, x) && (ro || kunci || now >= x.end);
   const slotCard = key => {
     const x = slotInfo(key, s.tanggal), rep = rutinOf(key); let st, cls;
     if (rep) { st = `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ∙ ${hm(rep.createdAt)}`; cls = rep.data.terlambat ? 'warn' : 'ok'; }
+    else if (tolShift(k, x)) { st = 'Toleransi onboard'; cls = 'tol'; }
     else if (bebas(x, rep)) { st = 'Belum onboard'; cls = 'off'; }
     else if (now < x.start) { st = `Dibuka ${pad(x.start.getHours())}.00`; cls = ''; }
     else if (now < x.end) { st = `Dibuka ∙ sisa ${dur(x.end - now)}`; cls = 'open'; }
@@ -1032,8 +1047,13 @@ function beranda(c) {
   const nT = cur ? cur.data.titik.length : NT();
   const doneN = cur ? nT : dr ? withF(dr, () => TITIK.filter((_, i) => !errRutin(i + 1).length).length) : jl ? TITIK.filter(T => jl[T.key] === 'aman' || jl[T.key] === 'temuan').length : 0;
   const tutup = ro ? 'Shift ini sudah terlewat dan laporannya tidak dikirim.' : 'Shift ini sudah terlewat. Ketuk titiknya untuk melihat isian yang sempat disimpan; isian tidak bisa diubah.';
-  const offShift = bebas(si, cur);
-  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${offShift && !kunci ? `<p class="callout">${ic('anchor', 16)} Kapal belum onboard pada shift ini${ro ? ', jadi patrolinya tidak dihitung tidak lapor' : ''}.</p>` : lewat ? `<p class="callout">${ic('lock', 16)} ${tutup}</p>` : ''}<div class="list plist">${kunci && !cur ? ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'].map(nm => `<div class="row pr kunci"><i class="pi">${ic('lock', 16)}</i><span class="rt"><b>${esc(nm)}</b><small>${KUNCI_T}</small></span></div>`).join('') : patrolList(sel, s.tanggal, cur, now, ro ? { det: c.det, jalan: jl } : null)}</div>`;
+  const offShift = bebas(si, cur), tolSel = !cur && tolShift(k, si);
+  // Shift sebelum onboard, atau Toleransi onboard yang sudah selesai, tanpa isian apa pun: tiap titik tertulis "Belum onboard" /
+  // "Toleransi onboard" (bukan Tidak diperiksa / terlewat), tidak bisa diketuk. Toleransi onboard yang masih berjalan tetap bisa diisi.
+  const offKosong = (offShift || (tolSel && lewat)) && !kunci && !dr && !jl;
+  const baris = (cls, i, sub) => ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'].map(nm => `<div class="row pr ${cls}"><i class="pi">${ic(i, 16)}</i><span class="rt"><b>${esc(nm)}</b><small>${sub}</small></span></div>`).join('');
+  const tolT = tolSel && `<b>Toleransi onboard</b>: kapal onboard pukul ${hm(jamOnb(k))}, di tengah ${si.label}, jadi patroli shift ini tidak wajib dan tidak dihitung tidak lapor. ${lewat ? 'Shift ini sudah selesai.' : ro ? 'Petugas tetap boleh mengisi dan mengirim laporannya.' : `Patroli tetap boleh diisi dan dikirim sampai ${hm(si.end)} (sisa ${dur(si.end - now)}).`}`;
+  const cta = `<div class="pl-h"><h2 class="sec">Titik patroli ${si.label}</h2><span>${doneN}/${nT} titik</span></div>${tolSel ? `<p class="callout">${ic('anchor', 16)} ${tolT}</p>` : offShift && !kunci ? `<p class="callout">${ic('anchor', 16)} Kapal belum onboard pada shift ini, jadi patrolinya tidak dihitung tidak lapor.</p>` : lewat ? `<p class="callout">${ic('lock', 16)} ${tutup}</p>` : ''}<div class="list plist">${kunci && !cur ? baris('kunci', 'lock', KUNCI_T) : offKosong ? baris('off', 'anchor', tolSel ? 'Toleransi onboard' : 'Belum onboard') : patrolList(sel, s.tanggal, cur, now, ro ? { det: c.det, jalan: jl } : null)}</div>`;
   // Tanggal lain (dm): tidak ada "aktivitas berjalan"; aktivitas yang dimulai hari itu ikut di daftar laporan.
   const run = dm ? [] : reps.filter(r => r.type === 'aktivitas' && !r.data.selesai && !AKT_KONDISI.includes(r.akt)).sort(byMulai);
   const today = reps.filter(r => ymd(new Date(r.createdAt)) === hari), tem = today.reduce((n, r) => n + temuanOf(r), 0);
@@ -1050,7 +1070,7 @@ ${lain.length ? `<div class="list">${lain.slice(0, maks).map(r => itemRow(r, c.d
   const lokP = lok ? `<p><span class="wxl">${ic('pin', 16)}${esc(lok.tempat)}</span>${lok.cuaca ? ` ∙ <span class="wxl">${ic(wxIcon(lok.cuaca), 16)}${esc(lok.cuaca)}${lok.suhu != null ? ` ${esc(lok.suhu)}°C` : ''}</span>` : ''}${lok.at ? ` ∙ dilaporkan ${dayLabel(lok.at) === 'Hari ini' ? '' : tgl(lok.at) + ' '}${hm(lok.at)}` : ''}</p>` : '';
   const pt = ro ? petugasKapal(k.id, hari.slice(0, 7)) : [];
   const ptP = ro ? `<p><span class="wxl">${ic('users', 16)}${pt.length ? esc(pt.map(namaP).join(', ')) : `Belum ada petugas ${dm ? 'di bulan itu' : 'bulan ini'}`}</span></p>${KAPAL.includes(k) ? onbBaris(k) : ''}` : '';
-  return `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${ptP}${lokP}${shipSVG(states, null, !ro && !kunci && !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
+  return `<section class="hero"><h1>Patroli ${si.label}</h1><p>${tglPanjang(fromYmd(s.tanggal))} ∙ ${win(si)}</p>${ptP}${lokP}${shipSVG(states, null, !ro && !kunci && !offKosong && !cur && now >= si.start ? { nav: 1, shift: sel, lihat: lewat ? s.tanggal : '' } : {})}</section>
 ${c.bawahHero || ''}
 ${ro && !CLOUD && !reps.length && !c.tanggal && sudahOnboard(k) ? `<p class="callout" style="margin-top:16px">Prototipe: belum ada laporan kapal ini di perangkat ini. Status kapal ini di dashboard memakai data contoh.</p>` : ''}
 ${!ro && CLOUD && sesiPutus ? putusBanner() : ''}
@@ -1284,7 +1304,11 @@ function vLihat(key, tanggal, step) {
   const si = slotInfo(key, tanggal), st = stepOk(step) ? +step : 0, rep = sudahLapor(key, tanggal);
   if (rep) { location.replace(`#/detail/${rep.id}`); return vDetail(rep.id); }
   if (new Date() < si.end) { location.replace(`#/rutin/${key}/${st}`); return { body: '' }; }
-  const d = draftLama(key, tanggal) || withF(null, () => newRutin(key, tanggal));
+  const dl0 = draftLama(key, tanggal), k = kapal();
+  // Shift sebelum kapal onboard atau Toleransi onboard (tanpa isian): bukan shift terlewat.
+  const tol = !!k && tolShift(k, si);
+  if (!dl0 && k && !wajibLap(k, si)) return { back: '#/home', title: `Patroli ${si.label}`, body: `<div class="emptyst">${ic('anchor', 32)}<b>${tol ? 'Toleransi onboard' : 'Belum onboard'}</b><p>${tol ? `Kapal onboard pukul ${hm(jamOnb(k))}, di tengah ${si.label} (${win(si)}), jadi patroli shift ini tidak wajib dan` : `Kapal belum onboard pada ${si.label} (${win(si)}), jadi patroli shift ini`} tidak dihitung tidak lapor. Start onboard: ${esc(k.mulaiJaga ? tglOnb(k) : 'belum diisi')}.</p><a class="btn primary" href="#/home">Ke beranda</a></div>` };
+  const d = dl0 || withF(null, () => newRutin(key, tanggal));
   const names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
   const kosong = msg => `<div class="emptyst">${ic('lock', 32)}<b>${msg}</b><p>Tidak ada isian yang disimpan untuk bagian ini selama ${si.label}.</p></div>`;
   const body = withF(d, () => {
@@ -1294,7 +1318,7 @@ function vLihat(key, tanggal, step) {
     else if (st <= NT()) h = isi ? `<fieldset class="ro" disabled>${stepTitik(st - 1, { shift: key, lihat: tanggal })}</fieldset>` : kosong(`${esc(names[st])} tidak diperiksa`);
     else h = `<h2 class="st">Ringkasan</h2><div class="sum">${shipSVG(allStates(), null, { nav: 1, shift: key, lihat: tanggal })}</div><dl class="kv"><dt>Shift</dt><dd>${si.label} ∙ ${tgl(fromYmd(tanggal))} ∙ <span class="pill bad">Tidak dikirim</span></dd><dt>Aktivitas kapal</dt><dd>${esc(d.h.kondisi) || '–'}${d.h.lokasi ? ` ∙ ${esc(d.h.lokasi)}` : ''}</dd><dt>Security level</dt><dd>${secPill(d.h.seclevel) || '–'}</dd></dl>
 <ul class="tl">${TITIK.map((T, i) => { const s = stepState(i + 1, d); return `<li><a href="#/lihat/${key}/${tanggal}/${i + 1}"><span>${esc(T.nama)}</span><small>${d.t[i].foto.length} foto</small><span class="pill ${s === 'temuan' ? 'bad' : s === 'aman' ? 'ok' : ''}">${s === 'temuan' ? 'Temuan' : s === 'aman' ? 'Aman' : s === 'isi' ? 'Belum lengkap' : 'Tidak diperiksa'}</span>${ic('chev', 16)}</a></li>`; }).join('')}</ul>`;
-    return `<p class="callout">${ic('lock', 16)} ${si.label} (${win(si)}) sudah terlewat. Isian hanya bisa dilihat, tidak bisa diubah.</p>${h}`;
+    return `<p class="callout">${ic('lock', 16)} ${si.label} (${win(si)}) sudah ${tol ? 'selesai (Toleransi onboard: tidak wajib, tidak dihitung tidak lapor)' : 'terlewat'}. Isian hanya bisa dilihat, tidak bisa diubah.</p>${h}`;
   });
   return { back: '#/home', title: `Patroli ${si.label}`, sub: `${names[st]} ∙ hanya lihat`, body };
 }
@@ -1582,6 +1606,7 @@ function riwayatBody(c) {
   const shift = (day, key) => {
     const x = slotInfo(key, day), rep = list.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
     const [cls, t] = rep ? [rep.data.terlambat ? 'warn' : 'ok', `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ${hm(rep.createdAt)}`]
+      : tolShift(c.k, x) ? ['tol', 'Toleransi onboard']
       : !wajibLap(c.k, x) && (c.ro || now >= x.end) ? ['off', 'Belum onboard']
       : now < x.start ? ['', 'Belum dibuka'] : now < x.end ? ['open', 'Sedang berjalan'] : ['bad', 'Terlewat'];
     const inner = `<b>${x.label}</b><span class="pill ${cls}">${t}</span>`;
@@ -1595,8 +1620,8 @@ function riwayatBody(c) {
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
       // Laporan Harian (PDF) hari itu: ikon di kanan judul tanggal. Muncul setelah Shift 2 hari itu selesai (satu dokumen
-      // mencakup kedua shift), dan hanya untuk hari saat kapal sudah onboard.
-      const pdf = now >= slotInfo('malam', day).end && ['pagi', 'malam'].some(key => wajibLap(c.k, slotInfo(key, day))) ? `<button type="button" class="rw-pdf" data-act="lhPdf" data-k="${esc(c.k.id)}" data-d="${day}" aria-label="Unduh Laporan Harian ${tgl(d)} (PDF)" title="Unduh Laporan Harian (PDF)">${ic('pdf', 26)}</button>` : '';
+      // mencakup kedua shift), dan hanya untuk hari saat kapal sudah onboard (termasuk Toleransi onboard).
+      const pdf = now >= slotInfo('malam', day).end && ['pagi', 'malam'].some(key => onbLap(c.k, slotInfo(key, day))) ? `<button type="button" class="rw-pdf" data-act="lhPdf" data-k="${esc(c.k.id)}" data-d="${day}" aria-label="Unduh Laporan Harian ${tgl(d)} (PDF)" title="Unduh Laporan Harian (PDF)">${ic('pdf', 26)}</button>` : '';
       return `<section class="rw"><div class="rw-h"${i || voyHtml ? '' : ' style="margin-top:4px"'}><h2 class="sec">${esc(dayLabel(d))}${day === today || dayLabel(d) === 'Kemarin' ? ` <small>${tgl(d)}</small>` : ''}</h2>${pdf}</div>
 <div class="rshift">${shift(day, 'pagi')}${shift(day, 'malam')}</div>
 ${rs.length ? `<div class="list">${rs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Tidak ada laporan di hari ini.</p>'}</section>`;
@@ -1657,19 +1682,22 @@ function fleet() {
     const slot = key => {
       const si = slotInfo(key, day), rep = real.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
       if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep };
+      // Toleransi onboard: tidak wajib, tidak dihitung tidak lapor; checkpoint yang sedang diisi petugas tetap terlihat.
+      if (tolShift(k, si)) { const jalan = now < si.end && drafts[k.id]?.[key]; return jalan ? { st: 'tol', jalan } : { st: 'tol' }; }
       if (!wajibShift(k, si)) return { st: 'off' }; // belum onboard pada shift ini: bukan tidak lapor
       if (now < si.start) return { st: 'wait' };
       const jalan = drafts[k.id]?.[key];
       if (jalan && now < si.end) return { st: 'open', jalan };
       if (!demo) return { st: now < si.end ? 'open' : 'miss' };
-      const x = hash01(day + k.id + key), span = Math.min(now, si.end) - si.start;
+      // Jam lapor contoh tidak lebih awal dari jam onboard (kapal yang onboard di tengah shift).
+      const x = hash01(day + k.id + key), awal = Math.max(+si.start, +(jamOnb(k) || 0)), span = Math.min(now, si.end) - awal;
       if (now < si.end) {
-        if (x < 0.65) return { st: 'ok', at: new Date(+si.start + (x / 0.65) * span).toISOString() };
+        if (x < 0.65) return { st: 'ok', at: new Date(awal + (x / 0.65) * span).toISOString() };
         // Data contoh: sebagian kapal yang belum lapor sedang di tengah patroli (beberapa titik sudah diperiksa).
         const y = hash01('jalan' + day + k.id + key), n = 1 + Math.floor(y * 2 * (NT() - 1));
         return y < 0.5 ? { st: 'open', jalan: Object.fromEntries(TITIK.slice(0, n).map(T => [T.key, 'aman'])) } : { st: 'open' };
       }
-      if (x < 0.78) return { st: 'ok', at: new Date(+si.start + (x / 0.78) * span).toISOString() };
+      if (x < 0.78) return { st: 'ok', at: new Date(awal + (x / 0.78) * span).toISOString() };
       const lateAt = new Date(+si.end + (x - 0.78) * 400 * 60000);
       return x < 0.9 && lateAt <= now ? { st: 'late', at: lateAt.toISOString() } : { st: 'miss' };
     };
@@ -1720,20 +1748,20 @@ function findings(fl) {
   fl.filter(x => x.demo && DEMO_F[x.i]).forEach(x => { const at = x.pagi.at || x.malam.at; if (at) out.push({ id: 'demo-' + x.k.id, kid: x.k.id, kapal: x.k.nama, ...DEMO_F[x.i], at }); });
   return out.filter(f => !closed.includes(f.id)).sort((a, b) => b.at.localeCompare(a.at));
 }
-const STC = { ok: 'ok', late: 'warn', miss: 'bad', open: 'open', wait: '', off: 'off' };
-const stLabel = c => ({ ok: `Lapor ${hm(c.at)}`, late: `Terlambat ${c.at ? hm(c.at) : ''}`, miss: 'Tidak lapor', open: 'Belum lapor', wait: 'Belum dibuka', off: 'Belum onboard' }[c.st]);
+const STC = { ok: 'ok', late: 'warn', miss: 'bad', open: 'open', wait: '', off: 'off', tol: 'tol' };
+const stLabel = c => ({ ok: `Lapor ${hm(c.at)}`, late: `Terlambat ${c.at ? hm(c.at) : ''}`, miss: 'Tidak lapor', open: 'Belum lapor', wait: 'Belum dibuka', off: 'Belum onboard', tol: 'Toleransi onboard' }[c.st]);
 // Kartu kapal di dashboard. Di bawah gambar: aktivitas kapal sekarang (Berlayar, Labuh Jangkar, Loading, Discharge,
 // Bunkering) atau Belum onboard. Pojok kanan atas: jumlah checkpoint patroli shift berjalan yang sudah diperiksa (X/X).
 function fsKartu(x, key, si, now) {
   const c = x[key], st = cpStates(x, key), nT = c.rep ? c.rep.data.titik.length : NT();
   const done = c.rep || (x.demo && (c.st === 'ok' || c.st === 'late')) ? nT : Object.values(st).filter(v => v === 'aman' || v === 'temuan').length;
   const nc = c.st === 'ok' || c.st === 'late' ? c.st : done ? 'jalan' : 'nol';
-  const cnt = c.st === 'off' ? '' : `<span class="fs-n ${nc}" title="Patroli ${esc(si.label)}: ${c.rep || nc === 'ok' || nc === 'late' ? `laporan terkirim${c.at ? ` ${hm(c.at)}` : ''}${c.st === 'late' ? ' (terlambat)' : ''}` : `${done} dari ${nT} titik diperiksa`}">${done}/${nT}</span>`;
+  const cnt = c.st === 'off' ? '' : `<span class="fs-n ${nc}" title="Patroli ${esc(si.label)}${c.st === 'tol' ? ' (Toleransi onboard, tidak wajib)' : ''}: ${c.rep || nc === 'ok' || nc === 'late' ? `laporan terkirim${c.at ? ` ${hm(c.at)}` : ''}${c.st === 'late' ? ' (terlambat)' : ''}` : `${done} dari ${nT} titik diperiksa`}">${done}/${nT}</span>`;
   const a = x.akt;
   const status = !x.onb ? `<i class="ast off">Belum onboard</i>`
     : a ? `<i class="ast k-${esc(a.key)}">${esc(a.nama)}</i><small title="Sejak ${esc(tgl(a.at))} ${hm(a.at)}">${durHari(now - new Date(a.at))}</small>`
     : `<i class="ast none">Aktivitas belum dicatat</i>`;
-  const judul = `${x.k.nama}: ${!x.onb ? 'belum onboard' : a ? a.nama : 'aktivitas belum dicatat'}${cnt ? `, patroli ${si.label} ${done}/${nT} titik` : ''}. Lihat detail`;
+  const judul = `${x.k.nama}: ${!x.onb ? 'belum onboard' : a ? a.nama : 'aktivitas belum dicatat'}${cnt ? `, patroli ${si.label} ${done}/${nT} titik${c.st === 'tol' ? ' (Toleransi onboard)' : ''}` : ''}. Lihat detail`;
   return `<a class="fs ${c.st}${x.onb ? '' : ' onb-off'}" href="#/armada/${esc(x.k.id)}" title="${esc(judul)}">${cnt}${cpShip(st)}<b>${esc(x.k.nama)}</b><div class="fs-st">${status}</div></a>`;
 }
 const fcard = f => `<article class="fcard"><div class="fc-h"><span class="pill bad">Temuan</span><small>${hm(f.at)} ∙ ${tgl(f.at)}</small></div><b>${esc(f.kapal)} ∙ ${esc(f.titik)}</b>${f.butir ? `<span class="muted">${esc(f.butir)}</span>` : ''}<p>${esc(f.uraian)}</p>${f.siapa || f.how ? `<dl class="kv sm">${f.siapa ? `<dt>Who</dt><dd>${esc(f.siapa)}</dd>` : ''}${f.how ? `<dt>How</dt><dd>${esc(f.how)}</dd>` : ''}</dl>` : ''}<button type="button" class="btn sm ghost" data-act="closeF" data-id="${esc(f.id)}">${ic('check', 18)} Tandai selesai ditindaklanjuti</button></article>`;
@@ -1746,10 +1774,11 @@ function vDashboard() {
   const now = new Date(), s = slotNow(now), si = slotInfo(s.key, s.tanggal), fl = fleet(), fs = findings(fl), n = KAPAL.length;
   const c = st => fl.filter(x => x[s.key].st === st).length;
   const ok = c('ok'), late = c('late'), miss = c('miss'), wait = c('wait'), cekN = fl.filter(x => x.kond && (lewatBatas(x.kond) || (CEK_AKT.includes(x.kond.akt) && sejakKonf(x.kond) > KONF_SUP * 3600e3))).length, secUp = fl.filter(x => x.sec && x.sec.l !== '1').length;
-  // Kapal yang belum onboard (belum ada petugas di atas kapal) tidak dihitung dalam kepatuhan patroli.
-  const nOn = n - c('off'), offN = fl.filter(x => !x.onb).length;
-  const head = !nOn ? 'Belum ada kapal yang onboard' : wait === nOn ? `Patroli ${si.label} dibuka pukul ${pad(si.start.getHours())}.00` : `${ok + late} dari ${nOn} kapal sudah lapor patroli ${si.label}`;
-  const sev = x => { const st = x[s.key].st; return st === 'miss' ? 0 : fs.some(f => f.kid === x.k.id) ? 1 : st === 'late' ? 2 : st === 'open' ? 3 : st === 'ok' ? 4 : st === 'off' ? 6 : 5; };
+  // Kapal yang belum onboard (belum ada petugas di atas kapal) dan kapal Toleransi onboard yang belum mengirim laporan
+  // tidak dihitung dalam kepatuhan patroli. Laporan dari shift Toleransi onboard dihitung sudah lapor.
+  const tolN = c('tol'), nOn = n - c('off') - tolN, offN = fl.filter(x => !x.onb).length;
+  const head = !nOn ? (tolN ? `Patroli ${si.label} tidak wajib: ${tolN} kapal Toleransi onboard` : 'Belum ada kapal yang onboard') : wait === nOn ? `Patroli ${si.label} dibuka pukul ${pad(si.start.getHours())}.00` : `${ok + late} dari ${nOn} kapal sudah lapor patroli ${si.label}`;
+  const sev = x => { const st = x[s.key].st; return st === 'miss' ? 0 : fs.some(f => f.kid === x.k.id) ? 1 : st === 'late' ? 2 : st === 'open' ? 3 : st === 'ok' ? 4 : st === 'off' ? 6 : 5; }; // tol = 5
   const rows = [...fl].sort((a, b) => sev(a) - sev(b) || a.k.nama.localeCompare(b.k.nama));
   const pillSt = x => `<span class="pill ${STC[x.st]}">${stLabel(x)}</span>`;
   const none = '<span class="muted">–</span>';
@@ -1758,6 +1787,7 @@ function vDashboard() {
     right: supRight('dashboard'),
     body: !n ? `<section class="dhero"><h1>Belum ada kapal</h1><p>Mulai dengan mengimpor daftar personel dari Excel di halaman <a href="#/petugas" style="color:inherit">Data petugas</a>. Kapal di kolom KAPAL ikut ditambahkan otomatis.</p></section>` : `<section class="dhero"><h1>${head}</h1>
 ${offN ? `<p class="dh-onb">${ic('anchor', 16)}<span><b>${offN} kapal belum onboard</b>: belum ada petugas di atas kapal, jadi tidak dihitung tidak lapor. Start onboard diisi di <a href="#/kapal">Data kapal</a> atau dicatat petugas dari HP.</span></p>` : ''}
+${tolN ? `<p class="dh-onb">${ic('anchor', 16)}<span><b>${tolN} kapal Toleransi onboard</b>: onboard di tengah ${si.label}, jadi patroli shift ini tidak wajib dan tidak dihitung tidak lapor. Bila petugas tetap mengirim laporan, kapalnya ikut dihitung sudah lapor.</span></p>` : ''}
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div class="${cekN ? 'hot' : ''}"><b>${cekN}</b><span>aktivitas perlu dicek</span></div></div>
 <div class="fleet">${fl.map(x => fsKartu(x, s.key, si, now)).join('')}</div>
 <p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span><span><b class="cpn">X/X</b>Titik patroli ${esc(si.label)} yang sudah diperiksa</span><span class="cphint">${ic('eye', 15)}Klik kapal untuk melihat detailnya</span></p></section>
@@ -1821,9 +1851,11 @@ const lapFilter = () => (lapF ??= { dari: geserHari(ymd(new Date()), -6), sampai
 // Kapal yang sudah dihapus tetap bisa dilihat laporannya.
 const kapalLap = kid => KAPAL.find(k => k.id === kid) || { id: kid, nama: 'Kapal dihapus', jenis: '' };
 // Status satu shift patroli di satu kapal pada satu tanggal. Shift sebelum kapal onboard: Belum onboard (bukan terlewat).
+// Shift yang sedang berjalan saat kapal onboard: Toleransi onboard (tol; tidak wajib, tidak dihitung tidak lapor).
 function shiftLap(reps, day, key, now, k) {
   const x = slotInfo(key, day), rep = reps.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
   if (rep) return { cls: rep.data.terlambat ? 'warn' : 'ok', t: `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ${hm(rep.createdAt)}`, rep };
+  if (k && tolShift(k, x)) return { cls: 'tol', t: 'Toleransi onboard', off: true, tol: true };
   if (k && !wajibLap(k, x)) return { cls: 'off', t: 'Belum onboard', off: true };
   if (now < x.start) return { cls: '', t: 'Belum dibuka' };
   if (now < x.end) return { cls: 'open', t: 'Berjalan' };
@@ -2184,28 +2216,32 @@ const WA_AKT = ['loading', 'discharge', 'bunker', 'jangkar', 'berlayar', 'sandar
 // Data satu shift: status patroli tiap kapal dan aktivitas yang berlangsung selama jam shift.
 function dataShift(tg, key) {
   const si = slotInfo(key, tg);
-  // off = kapal belum onboard pada shift ini (belum ada petugas): ditulis "Belum onboard", bukan "Belum".
-  const patroli = KAPAL.map(k => { const rep = R.find(r => r.type === 'rutin' && r.kapalId === k.id && r.data.tanggal === tg && r.data.key === key); return { k, rep, tem: rep ? temuanOf(rep) : 0, off: !rep && !wajibShift(k, si) }; });
+  // off = tidak wajib lapor dan belum ada laporan: kapal belum onboard pada shift ini (ditulis "Belum onboard", bukan "Belum"),
+  // atau tol = Toleransi onboard (kapal onboard di tengah shift ini).
+  const patroli = KAPAL.map(k => { const rep = R.find(r => r.type === 'rutin' && r.kapalId === k.id && r.data.tanggal === tg && r.data.key === key); return { k, rep, tem: rep ? temuanOf(rep) : 0, off: !rep && !wajibShift(k, si), tol: !rep && tolShift(k, si) }; });
   const akt = R.filter(r => r.type === 'aktivitas' && AKT[r.akt] && KAPAL.some(k => k.id === r.kapalId) && r.data.mulai?.at
     && new Date(r.data.mulai.at) < si.end && (!r.data.selesai || new Date(r.data.selesai.at) > si.start))
     .sort((a, b) => a.data.mulai.at.localeCompare(b.data.mulai.at));
   const grup = WA_AKT.map(a => ({ a, list: akt.filter(r => r.akt === a) })).filter(x => x.list.length || x.a === 'loading' || x.a === 'discharge');
   return { tg, key, si, patroli, grup, tem: patroli.reduce((n, x) => n + x.tem, 0) };
 }
-// Status patroli tiap kapal di PDF satu shift: Sudah patroli, Belum selesai Patroli, atau Belum onboard.
-const stWa = x => (x.rep ? 'Sudah patroli' : x.off ? 'Belum onboard' : 'Belum selesai Patroli');
+// Status patroli tiap kapal di PDF satu shift: Sudah patroli, Belum selesai Patroli, Belum onboard, atau Toleransi onboard.
+const stWa = x => (x.rep ? 'Sudah patroli' : x.tol ? `Toleransi onboard (${tolKet(x.k)})` : x.off ? 'Belum onboard' : 'Belum selesai Patroli');
 const JUDUL_WA = 'LAPORAN HARIAN PAM KAPAL OPERASIONAL';
 // Penerima laporan WhatsApp, ditulis di bawah judul.
 const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. Manager HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
-// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri.
+// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri. Kelompok
+// Toleransi onboard (kapal onboard di tengah shift, tidak wajib lapor) hanya ditulis bila ada kapalnya.
 // Aktivitas kapal tidak ditulis di teks; rinciannya ada di PDF yang dikirim bersama teks.
 function teksWa(d) {
   const daftar = (judul, xs, baris) => [judul, ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['-'])];
+  const tol = d.patroli.filter(x => x.tol);
   return [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
     `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
     '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}`),
     '', ...daftar('*Belum Selesai Patroli*', d.patroli.filter(x => !x.rep && !x.off), x => x.k.nama),
-    '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off), x => x.k.nama),
+    '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off && !x.tol), x => x.k.nama),
+    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)})`)] : []),
     '', `total temuan ${d.tem}`].join('\n');
 }
 // PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
@@ -2225,10 +2261,10 @@ async function pdfShift(d) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(200, 214, 240);
   doc.text(pdfT(`${tglPanjang(fromYmd(d.tg))} · ${lbl}`), M, 26);
   doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 26, { align: 'right' });
-  const sel = d.patroli.filter(x => x.rep).length, nOn = d.patroli.filter(x => !x.off).length, nOff = d.patroli.length - nOn;
+  const sel = d.patroli.filter(x => x.rep).length, nOn = d.patroli.filter(x => !x.off).length, nTol = d.patroli.filter(x => x.tol).length, nOff = d.patroli.length - nOn - nTol;
   const sub = (y, t) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, y); return y + 2.5; };
   const gaya = { theme: 'grid', margin: { left: M, right: M, top: 14, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: 1.8, valign: 'top', lineColor: [214, 220, 230], textColor: [10, 22, 48] }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
-  let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard sudah patroli${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
+  let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard sudah patroli${nTol ? ` · ${nTol} kapal toleransi onboard` : ''}${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
   autoTable(doc, { ...gaya, startY: y,
     head: [['No', 'Kapal', 'Status', 'Jam lapor', 'Petugas', 'Temuan']],
     body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), x.rep?.data.terlambat ? `${stWa(x)} (terlambat)` : stWa(x), x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
@@ -2448,7 +2484,7 @@ function dataHarian(kid, tg) {
   });
 
   // Cuaca dan situasi umum per shift, dari kepala laporan patroli.
-  const perShift = f => { const t = shift.map(s => [s.label, s.st.rep ? f(s.st.rep.data.header || {}) : s.st.off ? 'kapal belum onboard' : s.st.miss ? 'tidak ada laporan patroli' : 'belum ada laporan patroli']); return t[0][1] === t[1][1] ? `${t[0][1]} (Shift 1 dan 2)` : t.map(([l, v]) => `${l}: ${v}`).join('\n'); };
+  const perShift = f => { const t = shift.map(s => [s.label, s.st.rep ? f(s.st.rep.data.header || {}) : s.st.tol ? `toleransi onboard (kapal ${tolKet(kAktif)}), patroli tidak wajib` : s.st.off ? 'kapal belum onboard' : s.st.miss ? 'tidak ada laporan patroli' : 'belum ada laporan patroli']); return t[0][1] === t[1][1] ? `${t[0][1]} (Shift 1 dan 2)` : t.map(([l, v]) => `${l}: ${v}`).join('\n'); };
   const cuaca = perShift(h => [h.cuaca, h.wx && `${h.wx.suhu}°C, angin ${h.wx.angin} km/j dari ${h.wx.arah}${h.wx.gelombang != null ? `, gelombang ${h.wx.gelombang} m` : ''}`].filter(Boolean).join(', ') || '-');
 
   // Hal menonjol: temuan, kejadian, penghentian sementara, security level 2–3, patroli tidak dilaporkan.
@@ -2518,7 +2554,8 @@ function dataHarian(kid, tg) {
   const { foto, fotoRecs } = pilihFoto(temuanF, patroliF, (nama, at) => `${nama}${at ? ` · ${jamLH(at, tg)}` : ''}`);
 
   const sumberLap = [...shift.map(s => s.st.rep).filter(Boolean), ...akt, ...lain];
-  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs, sumberLap };
+  // stShift: status tiap shift (mis. Belum onboard / tidak lapor), ikut sidik PDF karena bisa berubah saat start onboard diubah.
+  return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs, sumberLap, stShift: shift.map(s => s.st.cls) };
 }
 // Satu kapal ditulis ke doc, mulai di halaman baru bila baru = true. Hasil: halaman awal dan akhir kapal ini (untuk nomor halaman).
 async function tulisHarian(doc, autoTable, logo, kid, tg, now, baru) {
@@ -2585,9 +2622,10 @@ async function simpanPdfHarian(x) {
   } catch (e) { console.warn('PDF Laporan Harian tidak tersimpan di HP', e); }
 }
 const hapusPdfHarian = () => pdfTx('readwrite', s => s.clear()).catch(() => {});
-// Sidik isi: berubah bila laporan sumbernya bertambah/berubah, nomor Surat Perintah, personel, atau versi tampilan PDF.
+// Sidik isi: berubah bila laporan sumbernya bertambah/berubah, nomor Surat Perintah, personel, status shift (start onboard
+// diubah: tidak lapor ↔ Belum onboard), atau versi tampilan PDF.
 function sidikHarian(d) {
-  const t = JSON.stringify([LH_VERSI, sprin(), d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort()]);
+  const t = JSON.stringify([LH_VERSI, sprin(), d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.stShift]);
   let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16);
 }
@@ -2619,7 +2657,8 @@ async function pdfHarian(kid, tg, o = {}) {
   unduhBlob(blob, nama);
   return 'baru';
 }
-const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => wajibShift(k, slotInfo(key, tg))));
+// Kapal yang sudah onboard pada tanggal itu (seluruh shift atau Toleransi onboard).
+const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShift(k, slotInfo(key, tg))));
 
 /* ---------- Laporan Voyage satu kapal (PDF, Format DOMKER) ---------- */
 // Satu voyage = laporan patroli dengan nomor voyage yang sama (langkah Kondisi), ditambah aktivitas, sounding, LoP, dan dokumen
@@ -2676,8 +2715,11 @@ function dataVoyage(kid, key, penyusun) {
   // Shift patroli dalam rentang voyage yang sudah berakhir (untuk patroli tidak dilaporkan).
   const slot = [];
   for (let d = ymd(new Date(a)); d <= ymd(new Date(Math.min(b, +now))); d = geserHari(d, 1)) ['pagi', 'malam'].forEach(key2 => {
-    const si = slotInfo(key2, d); if (+si.start < a || +si.start >= b || si.end > now || (kAktif && !wajibShift(kAktif, si))) return;
-    slot.push({ si, d, key: key2, rep: reps.find(r => r.type === 'rutin' && r.data.tanggal === d && r.data.key === key2) });
+    const si = slotInfo(key2, d), rep = reps.find(r => r.type === 'rutin' && r.data.tanggal === d && r.data.key === key2);
+    if (+si.start < a || +si.start >= b || si.end > now) return;
+    // Shift Toleransi onboard (kapal naik di tengah shift) tidak wajib: dihitung hanya bila patrolinya dikirim.
+    if (kAktif && !wajibShift(kAktif, si) && !(rep && tolShift(kAktif, si))) return;
+    slot.push({ si, d, key: key2, rep });
   });
   const temTitik = t => temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0);
 
@@ -2776,11 +2818,11 @@ function dataVoyage(kid, key, penyusun) {
   const { foto, fotoRecs } = pilihFoto(temuanF, patroliF, (nama, at) => `${nama}${at ? ` · ${jamV(at)}` : ''}`);
 
   return { k, v, berjalan, portAsal, portTujuan, berangkat, tibaAt, muatan, crew, kapten, cuaca, situasi, menonjol, tindak, personel, penyusun,
-    hari, rute, durasi, keamanan, dok, foto, fotoRecs, sumberLap: [...pats, ...akt, ...lain] };
+    hari, rute, durasi, keamanan, dok, foto, fotoRecs, sumberLap: [...pats, ...akt, ...lain], stSlot: slot.map(x => `${x.d}${x.key}${x.rep ? 1 : 0}`) };
 }
 // Sidik isi Laporan Voyage (lihat sidikHarian). Voyage yang masih berjalan dibuat ulang tiap shift (durasi "sampai laporan dibuat").
 function sidikVoyage(d) {
-  const sn = slotNow(), t = JSON.stringify([LV_VERSI, sprin(), d.penyusun, d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.berjalan ? `${sn.tanggal}|${sn.key}` : '']);
+  const sn = slotNow(), t = JSON.stringify([LV_VERSI, sprin(), d.penyusun, d.personel.map(p => `${p.nama}|${p.ket}`), d.sumberLap.map(r => `${r.id}@${r.updatedAt || r.createdAt}`).sort(), d.stSlot, d.berjalan ? `${sn.tanggal}|${sn.key}` : '']);
   let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16);
 }
@@ -2941,9 +2983,10 @@ function vKapal() {
   const none = '<span class="muted">–</span>';
   const row = k => {
     const n = (map[k.id] || []).length;
-    // Start onboard: tanggal mulai dijaga + lama dijaga (hari ke-N, dihitung sejak tanggal itu) + siapa yang mencatat.
+    // Start onboard: tanggal dan jam mulai dijaga + lama dijaga (hari ke-N, dihitung sejak tanggal itu) + siapa yang mencatat.
+    // Data lama tanpa jam ditandai, supaya supervisor melengkapinya.
     const hari = k.mulaiJaga ? Math.round((fromYmd(ymd(new Date())) - fromYmd(k.mulaiJaga)) / 864e5) + 1 : 0;
-    const mulai = k.mulaiJaga ? `${esc(tglOnb(k))}${hari > 0 ? `<small>hari ke-${hari}</small>` : ''}<small class="kp-oleh">${onbOleh(k)}</small>` : '<span class="pill off">Belum onboard</span>';
+    const mulai = k.mulaiJaga ? `${esc(tglOnb(k))}${hari > 0 ? `<small>hari ke-${hari}</small>` : ''}<small class="kp-oleh">${esc(onbOleh(k))}${jamOnb(k) ? '' : ', jam belum diisi'}</small>` : '<span class="pill off">Belum onboard</span>';
     return `<tr><td><b>${esc(k.nama)}</b><small>${esc(k.jenis)}</small></td><td data-l="Start onboard">${mulai}</td><td data-l="Start location">${k.lokasiJaga ? `<span class="kp-lok">${ic('pin', 15)}${esc(k.lokasiJaga)}</span>` : none}</td><td data-l="Petugas">${n ? `${n} petugas` : '<span class="pill bad">Belum ada</span>'}</td>
 <td class="kp-act"><button type="button" class="btn sm ghost" data-act="kapalEdit" data-id="${k.id}" aria-label="Ubah ${esc(k.nama)}">${ic('edit', 18)} Ubah</button><button type="button" class="btn sm ghost danger" data-act="kapalDel" data-id="${k.id}" aria-label="Hapus ${esc(k.nama)}">${ic('trash', 18)} Hapus</button></td></tr>`;
   };
@@ -2960,6 +3003,8 @@ function vKapal() {
 // Lembar tambah / ubah kapal. v = isian terakhir (saat ada kesalahan), supaya ketikan tidak hilang.
 function kapalSheet(id, err = '', v = null) {
   const k = KAPAL.find(x => x.id === id), d = v || k || {}, m = $('#menu');
+  // Jam start onboard: isian terakhir, atau jam yang tersimpan (kosong untuk data lama yang hanya bertanggal).
+  const jamLama = jamOnb(k) ? jamIsi(jamOnb(k)) : '', jam = v ? v.jamJaga || '' : jamLama;
   // Rute: daftar pelabuhan berurutan, boleh lebih dari 2. Selalu ada minimal 2 baris isian.
   const rute = [...(d.rute || [])]; while (rute.length < 2) rute.push('');
   const stop = (p, i) => `<li><span class="kr-n">${i + 1}</span><input name="rute" id="k-rute-${i}" value="${esc(p)}" list="dl-pel" autocomplete="off" placeholder="${i === 0 ? 'Pelabuhan asal' : i === rute.length - 1 ? 'Pelabuhan tujuan' : 'Pelabuhan singgah'}" aria-label="Pelabuhan ke-${i + 1}">${rute.length > 2 ? `<button type="button" class="kr-x" data-act="kapalRuteDel" data-i="${i}" aria-label="Hapus pelabuhan ke-${i + 1}">${ic('x', 18)}</button>` : ''}</li>`;
@@ -2968,7 +3013,9 @@ function kapalSheet(id, err = '', v = null) {
 <div class="sheet-h"><b>${k ? 'Ubah data kapal' : 'Tambah kapal'}</b><small>${k ? esc(k.nama) : 'Kapal baru langsung muncul di dashboard dan penugasan.'}</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
 ${f('nama', 'Nama kapal', { req: 1, ph: 'Contoh: MT Arunika' })}${f('jenis', 'Jenis kapal', { req: 1, ph: 'Pilih atau ketik jenis', list: 'dl-jenis' })}${dl('dl-jenis', JENIS_KAPAL)}
-<div class="grid2"><div class="fld"><label class="lbl" for="k-mulaiJaga">Start onboard</label><input id="k-mulaiJaga" name="mulaiJaga" type="date" value="${esc(d.mulaiJaga || '')}" max="${ymd(new Date())}"><small>${k?.mulaiJaga && k.mulaiJagaOleh && d.mulaiJaga === k.mulaiJaga ? `${esc(onbOleh(k))}. ` : ''}Tanggal kapal mulai dijaga. Kosong = Belum onboard.</small></div><div class="fld"><label class="lbl" for="k-lokasiJaga">Start location</label><input id="k-lokasiJaga" name="lokasiJaga" value="${esc(d.lokasiJaga || '')}" list="dl-pel" autocomplete="off" placeholder="Pilih atau ketik lokasi"><small>Tempat kapal mulai dijaga</small></div></div>
+<div class="grid2"><div class="fld"><label class="lbl" for="k-mulaiJaga">Start onboard</label><input id="k-mulaiJaga" name="mulaiJaga" type="date" value="${esc(d.mulaiJaga || '')}" max="${ymd(new Date())}"><small>${k?.mulaiJaga && k.mulaiJagaOleh && d.mulaiJaga === k.mulaiJaga && jam === jamLama ? `${esc(onbOleh(k))}. ` : ''}Tanggal kapal mulai dijaga. Kosong = Belum onboard.</small></div>
+<div class="fld"><label class="lbl" for="k-jamJaga">Jam onboard</label><input id="k-jamJaga" name="jamJaga" type="time" value="${esc(jam)}"><small>Wajib bila tanggal diisi. Shift yang sedang berjalan pada jam ini = Toleransi onboard (tidak wajib lapor); shift sesudahnya wajib.</small></div></div>
+<div class="fld"><label class="lbl" for="k-lokasiJaga">Start location</label><input id="k-lokasiJaga" name="lokasiJaga" value="${esc(d.lokasiJaga || '')}" list="dl-pel" autocomplete="off" placeholder="Pilih atau ketik lokasi"><small>Tempat kapal mulai dijaga</small></div>
 <div class="grid2">${f('imo', 'Nomor IMO', { ph: '7 angka', im: 'numeric' })}${f('callsign', 'Call sign', { ph: 'Contoh: PNAB' })}</div>
 <div class="fld"><span class="lbl" id="k-rute-l">Rute</span><ol class="krute" aria-labelledby="k-rute-l">${rute.map(stop).join('')}</ol>${dl('dl-pel', PELABUHAN)}
 <button type="button" class="btn sm ghost kr-add" data-act="kapalRuteAdd">${ic('plus', 18)} Tambah pelabuhan</button><small>Urutkan dari pelabuhan asal sampai tujuan. Boleh lebih dari 2 pelabuhan.</small></div>
@@ -2979,19 +3026,25 @@ const rapi = x => x.trim().replace(/\s+/g, ' ');
 // Baca isian formulir kapal (baris rute kosong tetap ikut, supaya bisa ditampilkan ulang).
 const bacaKapal = form => {
   const get = n => rapi(form.elements[n].value);
-  return { nama: get('nama'), jenis: get('jenis'), mulaiJaga: form.elements.mulaiJaga.value, lokasiJaga: get('lokasiJaga'), imo: get('imo'), callsign: get('callsign').toUpperCase(), rute: [...form.querySelectorAll('[name=rute]')].map(i => rapi(i.value)) };
+  return { nama: get('nama'), jenis: get('jenis'), mulaiJaga: form.elements.mulaiJaga.value, jamJaga: form.elements.jamJaga.value.slice(0, 5), lokasiJaga: get('lokasiJaga'), imo: get('imo'), callsign: get('callsign').toUpperCase(), rute: [...form.querySelectorAll('[name=rute]')].map(i => rapi(i.value)) };
 };
 // Tambah / kurangi baris rute tanpa menghilangkan isian lain.
 function ubahRute(fn) { const form = $('.kform'); if (!form) return; const v = bacaKapal(form); fn(v.rute); kapalSheet(form.dataset.id, '', v); }
 function simpanKapalForm(form) {
   const id = form.dataset.id, v = bacaKapal(form), isi = v.rute.filter(Boolean);
   const dobel = v.rute.findIndex((x, i) => x && x.toLowerCase() === v.rute.slice(0, i).filter(Boolean).pop()?.toLowerCase());
-  const lain = KAPAL.filter(k => k.id !== id);
+  const lain = KAPAL.filter(k => k.id !== id), k = KAPAL.find(x => x.id === id);
+  // Start onboard = tanggal + jam. Jam boleh kosong hanya untuk data lama (tanggal tidak diubah dan memang belum ada jamnya).
+  const jamLama = jamOnb(k) ? jamIsi(jamOnb(k)) : '', tglSama = (k?.mulaiJaga || '') === v.mulaiJaga;
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(v.mulaiJaga) && /^\d{2}:\d{2}$/.test(v.jamJaga) ? new Date(`${v.mulaiJaga}T${v.jamJaga}`) : null;
   const err = v.nama.length < 3 ? ['nama', 'Nama kapal minimal 3 huruf.']
     : lain.some(k => k.nama.toLowerCase() === v.nama.toLowerCase()) ? ['nama', `Kapal bernama ${v.nama} sudah ada.`]
     : !v.jenis ? ['jenis', 'Jenis kapal belum diisi.']
     : v.mulaiJaga && !/^\d{4}-\d{2}-\d{2}$/.test(v.mulaiJaga) ? ['mulaiJaga', 'Tanggal start onboard belum lengkap.']
     : v.mulaiJaga > ymd(new Date()) ? ['mulaiJaga', 'Tanggal start onboard tidak boleh setelah hari ini.']
+    : v.mulaiJaga && !v.jamJaga && !(tglSama && !jamLama) ? ['jamJaga', 'Jam start onboard belum diisi.']
+    : v.mulaiJaga && v.jamJaga && (!at || isNaN(at)) ? ['jamJaga', 'Jam start onboard belum lengkap.']
+    : at && at > new Date(Date.now() + 5 * 60000) ? ['jamJaga', 'Jam start onboard tidak boleh setelah sekarang.']
     : v.imo && !/^\d{7}$/.test(v.imo) ? ['imo', 'Nomor IMO harus 7 angka.']
     : v.imo && lain.some(k => k.imo === v.imo) ? ['imo', `Nomor IMO ${v.imo} sudah dipakai kapal lain.`]
     : isi.length === 1 ? [`rute-${v.rute.findIndex(x => !x)}`, 'Rute minimal 2 pelabuhan: asal dan tujuan.']
@@ -2999,11 +3052,13 @@ function simpanKapalForm(form) {
     : null;
   if (err) { kapalSheet(id, err[1], v); return $(`#k-${err[0]}`)?.focus(); }
   v.rute = isi;
-  const k = KAPAL.find(x => x.id === id), nid = k ? k.id : 'k' + Date.now().toString(36);
-  // Start onboard yang diubah supervisor: jam dan nama petugas pencatat dihapus (tanggal diisi supervisor), dan kapal
-  // ini ditandai supaya start onboard-nya ikut dikirim ke server (lihat dorong).
-  const ubahTgl = (k?.mulaiJaga || '') !== v.mulaiJaga, ubahLok = (k?.lokasiJaga || '') !== v.lokasiJaga;
+  const nid = k ? k.id : 'k' + Date.now().toString(36);
+  // Start onboard (tanggal atau jam) yang diubah supervisor: jam diganti isian supervisor, nama petugas pencatat dihapus,
+  // dan kapal ini ditandai supaya start onboard-nya ikut dikirim ke server (lihat dorong).
+  const ubahTgl = !tglSama || (!!v.mulaiJaga && v.jamJaga !== jamLama), ubahLok = (k?.lokasiJaga || '') !== v.lokasiJaga;
+  Reflect.deleteProperty(v, 'jamJaga');
   if (k && ubahTgl) { Reflect.deleteProperty(k, 'mulaiJagaAt'); Reflect.deleteProperty(k, 'mulaiJagaOleh'); }
+  if (ubahTgl && at) v.mulaiJagaAt = at.toISOString();
   if (!v.mulaiJaga) Reflect.deleteProperty(v, 'mulaiJaga');
   if (!v.lokasiJaga) Reflect.deleteProperty(v, 'lokasiJaga');
   if (k) { ['bendera', 'mulaiJaga', 'lokasiJaga'].forEach(p => Reflect.deleteProperty(k, p)); Object.assign(k, v); } else KAPAL.push({ id: nid, ...v });
