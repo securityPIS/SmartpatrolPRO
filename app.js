@@ -2517,36 +2517,42 @@ function dataHarian(kid, tg) {
   const k = kapalLap(kid), kAktif = KAPAL.find(x => x.id === kid), now = new Date();
   const a = slotInfo('pagi', tg).start, b = slotInfo('malam', tg).end, di = at => { const x = new Date(at); return x >= a && x < b; };
   const reps = R.filter(r => r.kapalId === kid);
-  const shift = ['pagi', 'malam'].map(key => ({ key, label: SLOTS[key].label, st: shiftLap(reps, tg, key, now, kAktif) }));
+  // pats = semua laporan patroli shift itu (bisa lebih dari satu, mis. dua petugas mengirim untuk shift yang sama), urut jam kirim.
+  const shift = ['pagi', 'malam'].map(key => ({ key, label: SLOTS[key].label, st: shiftLap(reps, tg, key, now, kAktif),
+    pats: reps.filter(r => r.type === 'rutin' && r.data.tanggal === tg && r.data.key === key).sort((x, y) => x.createdAt.localeCompare(y.createdAt)) }));
+  const semuaPat = shift.flatMap(s => s.pats);
   const akt = reps.filter(r => r.type === 'aktivitas' && r.data.mulai?.at && new Date(r.data.mulai.at) < b && (!r.data.selesai || new Date(r.data.selesai.at) > a));
   const lain = reps.filter(r => ['sounding', 'lop', 'dokumen'].includes(r.type) && di(r.createdAt)).sort(byCreated).reverse();
   const nanti = now < a; // tanggal yang belum dimulai: tanpa kesimpulan situasi
 
   // Personel: petugas yang ditugaskan di kapal ini bulan itu, ditambah petugas lain yang mengirim laporan hari itu.
   const ids = tugasBulan(bulanKey(fromYmd(tg)))[kid] || [], personel = ids.map(id => PETUGAS.find(p => p.id === id)).filter(Boolean).map(p => ({ id: p.id, nama: namaP(p) }));
-  [...shift.map(s => s.st.rep).filter(Boolean), ...lain].forEach(r => { if (!personel.some(p => p.id === r.petugasId || p.nama === r.petugasNama)) personel.push({ id: r.petugasId, nama: r.petugasNama }); });
+  [...semuaPat, ...lain].forEach(r => { if (!personel.some(p => p.id === r.petugasId || p.nama === r.petugasNama)) personel.push({ id: r.petugasId, nama: r.petugasNama }); });
   personel.forEach(p => {
-    const s = shift.filter(x => x.st.rep && (x.st.rep.petugasId === p.id || x.st.rep.petugasNama === p.nama)).map(x => x.label);
+    const s = shift.filter(x => x.pats.some(r => r.petugasId === p.id || r.petugasNama === p.nama)).map(x => x.label);
     p.ket = s.length ? `Patroli ${s.join(' dan ')}` : 'Petugas pengamanan';
   });
 
   // Cuaca dan situasi umum per shift, dari kepala laporan patroli.
-  const perShift = f => { const t = shift.map(s => [s.label, s.st.rep ? f(s.st.rep.data.header || {}) : s.st.tol ? `toleransi onboard (kapal ${tolKet(kAktif)}), patroli tidak wajib` : s.st.off ? 'kapal belum onboard' : s.st.miss ? 'tidak ada laporan patroli' : 'belum ada laporan patroli']); return t[0][1] === t[1][1] ? `${t[0][1]} (Shift 1 dan 2)` : t.map(([l, v]) => `${l}: ${v}`).join('\n'); };
+  const perShift = f => { const t = shift.map(s => [s.label, s.pats.length ? [...new Set(s.pats.map(r => f(r.data.header || {})))].join(' / ') : s.st.tol ? `toleransi onboard (kapal ${tolKet(kAktif)}), patroli tidak wajib` : s.st.off ? 'kapal belum onboard' : s.st.miss ? 'tidak ada laporan patroli' : 'belum ada laporan patroli']); return t[0][1] === t[1][1] ? `${t[0][1]} (Shift 1 dan 2)` : t.map(([l, v]) => `${l}: ${v}`).join('\n'); };
   const cuaca = perShift(h => [h.cuaca, h.wx && `${h.wx.suhu}°C, angin ${h.wx.angin} km/j dari ${h.wx.arah}${h.wx.gelombang != null ? `, gelombang ${h.wx.gelombang} m` : ''}`].filter(Boolean).join(', ') || '-');
 
   // Hal menonjol: temuan, kejadian, penghentian sementara, security level 2–3, patroli tidak dilaporkan.
   // Letter of Protest bukan temuan: hanya tercatat di Deskripsi Kegiatan dan Dokumentasi.
   const menonjol = [], tindak = [];
   shift.forEach(s => {
-    const rep = s.st.rep, h = rep?.data.header || {};
     if (s.st.miss) menonjol.push(`Patroli ${s.label} tidak dilaporkan.`);
-    if (rep?.data.terlambat) menonjol.push(`Patroli ${s.label} dikirim terlambat (${hm(rep.createdAt)}).`);
-    if (+h.seclevel >= 2) menonjol.push(`Security Level ${h.seclevel} saat patroli ${s.label}.`);
-    (rep?.data.titik || []).forEach(t => temuanTitik(t).forEach(x => {
-      const nm = `${t.nama}${x.butir && !x.lama ? ` (${x.butir})` : ''}`;
-      menonjol.push(`Temuan patroli ${s.label}, ${nm}: ${x.apa || x.uraian || '-'}`);
-      tindak.push(`${nm}: ${titik_(x.bagaimana || x.tindakan || '-')}${x.lapor?.length ? ` Dilaporkan ke ${x.lapor.join(', ')}.` : ''}`);
-    }));
+    const lv = [...new Set(s.pats.map(r => r.data.header?.seclevel).filter(x => +x >= 2))];
+    if (lv.length) menonjol.push(`Security Level ${lv.join(' dan ')} saat patroli ${s.label}.`);
+    s.pats.forEach(rep => {
+      const oleh = s.pats.length > 1 ? ` (${rep.petugasNama})` : '';
+      if (rep.data.terlambat) menonjol.push(`Patroli ${s.label}${oleh} dikirim terlambat (${hm(rep.createdAt)}).`);
+      (rep.data.titik || []).forEach(t => temuanTitik(t).forEach(x => {
+        const nm = `${t.nama}${x.butir && !x.lama ? ` (${x.butir})` : ''}`;
+        menonjol.push(`Temuan patroli ${s.label}${oleh}, ${nm}: ${x.apa || x.uraian || '-'}`);
+        tindak.push(`${nm}: ${titik_(x.bagaimana || x.tindakan || '-')}${x.lapor?.length ? ` Dilaporkan ke ${x.lapor.join(', ')}.` : ''}`);
+      }));
+    });
   });
   akt.forEach(r => {
     const x = r.data.selesai; if (!x || !di(x.at)) return;
@@ -2564,7 +2570,7 @@ function dataHarian(kid, tg) {
   const ev = [], ket = o => Object.entries(o).filter(([, v]) => v).map(([l, v]) => `${l} ${v}`).join(', ');
   // Patroli rutin: satu titik satu baris. Jam titik = foto pertama di titik itu (foto langsung dari kamera, berjam);
   // tanpa foto berjam: jam temuan, lalu jam laporan dikirim.
-  shift.forEach(s => { const r = s.st.rep; if (!r) return;
+  semuaPat.forEach(r => {
     (r.data.titik || []).forEach(t => {
       const jam = [...(t.foto || []).map(f => f.at), ...temuanTitik(t).map(x => x.kapan && new Date(x.kapan).toISOString())].filter(Boolean).sort()[0] || r.createdAt;
       const tem = temuanTitik(t).length || t.status === 'temuan';
@@ -2584,8 +2590,8 @@ function dataHarian(kid, tg) {
 
   // Dokumentasi: jumlah foto dan daftar dokumen.
   const nFoto = rs => rs.reduce((n, r) => n + (r.type === 'rutin' ? (r.data.titik || []).reduce((m, t) => m + (t.foto?.length || 0), 0) : (r.data.mulai?.foto?.length || 0) + (r.data.selesai?.foto?.length || 0)), 0);
-  const pat = shift.map(s => s.st.rep).filter(Boolean), dok = [];
-  if (pat.length) dok.push(`Checklist patroli: ${pat.length} laporan (${shift.filter(s => s.st.rep).map(s => s.label).join(', ')}), ${nFoto(pat)} foto titik patroli.`);
+  const pat = semuaPat, dok = [];
+  if (pat.length) dok.push(`Checklist patroli: ${pat.length} laporan (${shift.filter(s => s.pats.length).map(s => `${s.label}${s.pats.length > 1 ? ` ${s.pats.length}x` : ''}`).join(', ')}), ${nFoto(pat)} foto titik patroli.`);
   const fa = nFoto(akt.filter(r => di(r.data.mulai.at) || (r.data.selesai && di(r.data.selesai.at)))); if (fa) dok.push(`Foto aktivitas kapal: ${fa} foto.`);
   lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length || 0} berkas).`
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).` : `${r.data.jenis || 'Dokumen'}${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).`));
@@ -2593,14 +2599,14 @@ function dataHarian(kid, tg) {
 
   // Foto dokumentasi: foto temuan, atau foto patroli bila tidak ada temuan (lihat pilihFoto).
   const temuanF = [], patroliF = [];
-  shift.forEach(s => (s.st.rep?.data.titik || []).forEach(t => {
-    patroliF.push({ r: s.st.rep, nama: t.nama, f: (t.foto || []).find(f => f.type !== 'application/pdf') });
-    if (temuanTitik(t).length || t.status === 'temuan') temuanF.push({ r: s.st.rep, nama: t.nama, fs: t.foto || [] });
+  semuaPat.forEach(r => (r.data.titik || []).forEach(t => {
+    patroliF.push({ r, nama: t.nama, f: (t.foto || []).find(f => f.type !== 'application/pdf') });
+    if (temuanTitik(t).length || t.status === 'temuan') temuanF.push({ r, nama: t.nama, fs: t.foto || [] });
   }));
   akt.forEach(r => { const x = r.data.selesai; if (x?.kejadian === 'ya' && di(x.at)) temuanF.push({ r, nama: aktNama(r), fs: x.foto || [] }); });
   const { foto, fotoRecs } = pilihFoto(temuanF, patroliF, (nama, at) => `${nama}${at ? ` · ${jamLH(at, tg)}` : ''}`);
 
-  const sumberLap = [...shift.map(s => s.st.rep).filter(Boolean), ...akt, ...lain];
+  const sumberLap = [...semuaPat, ...akt, ...lain];
   // stShift: status tiap shift (mis. Belum onboard / tidak lapor), ikut sidik PDF karena bisa berubah saat start onboard diubah.
   return { k, tg, a, b, cuaca, situasi, menonjol, tindak, ev, dok, personel, foto, fotoRecs, sumberLap, stShift: shift.map(s => s.st.cls) };
 }
@@ -2648,7 +2654,7 @@ function kakiHarian(doc, bagian) {
 // PDF Laporan Harian yang sudah jadi disimpan di HP (IndexedDB terpisah dari laporan), kunci = kapal|tanggal.
 // Diklik lagi: PDF yang tersimpan langsung dipakai (tanpa sinyal pun bisa), kecuali isinya sudah berubah (lihat sidikHarian).
 // Laporan Harian hanya untuk hari yang sudah selesai (Shift 2 berakhir 06.00 esok harinya): ikon/tombolnya baru muncul saat itu.
-const LH_VERSI = 2; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
+const LH_VERSI = 3; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
 const PDF_SIMPAN = 40; // PDF terbanyak yang disimpan (Laporan Harian dan Voyage); yang paling lama dibuat dibuang
 let pdbp;
 const pdfDb = () => (pdbp ??= new Promise((res, rej) => {
@@ -2713,7 +2719,7 @@ const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShi
 // lebih awal) sampai voyage berikutnya dimulai; voyage terakhir masih berjalan. Bisa diunduh kapan saja.
 // FORMAT DOMKER di WhatsApp = Laporan Voyage semua kapal. Laporan Harian tetap ada (Riwayat dan halaman Laporan).
 const JUDUL_LV = ['LAPORAN VOYAGE KEGIATAN PENGAWALAN DAN PENGAWASAN', 'CARGO, BUNKER KAPAL SUB HOLDING DOWNSTREAM'];
-const LV_VERSI = 4; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
+const LV_VERSI = 5; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
 const voyKey = v => String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
 // Voyage satu kapal dari laporan di HP, urut mulai: [{ key, label, pats, mulai (ms), akhir (ms; null = voyage terakhir) }].
 // Patroli tanpa nomor voyage (dikirim sebelum isian voyage ada, atau dari HP yang belum diperbarui) ikut voyage bernomor yang
@@ -2832,8 +2838,10 @@ function dataVoyage(kid, key, penyusun) {
   for (let d = ymd(new Date(a)); d <= ymd(new Date(Math.min(b, +now))); d = geserHari(d, 1)) {
     const kal = [], pt = [];
     ['pagi', 'malam'].forEach(key2 => {
-      const r = pats.find(x => x.data.tanggal === d && x.data.key === key2), x = slot.find(y => y.d === d && y.key === key2);
-      if (r) { const tt = r.data.titik || [], tm = tt.filter(temTitik); pt.push(`${SLOTS[key2].label} oleh ${r.petugasNama} (${tt.length} titik, ${tm.length ? `temuan di ${tm.map(t => t.nama).join(', ')}` : 'aman'})`); }
+      // Semua laporan patroli shift itu (dua petugas bisa melapor untuk shift yang sama).
+      const rs = pats.filter(y => y.data.tanggal === d && y.data.key === key2), x = slot.find(y => y.d === d && y.key === key2);
+      const satu = r => { const tt = r.data.titik || [], tm = tt.filter(temTitik); return `${r.petugasNama} (${tt.length} titik, ${tm.length ? `temuan di ${tm.map(t => t.nama).join(', ')}` : 'aman'})`; };
+      if (rs.length) pt.push(`${SLOTS[key2].label} oleh ${rs.map(satu).join(' dan ')}`);
       else if (x) pt.push(`${SLOTS[key2].label} tidak dilaporkan`);
     });
     if (pt.length) kal.push(`Patroli rutin ${pt.join('; ')}.`);
