@@ -499,6 +499,7 @@ a.fs:active{transform:scale(.98)}
 /* Riwayat per hari */
 .rw-sum{margin:0 0 14px;font-size:14px;color:var(--muted)}
 .rw .sec small{font:600 14px/1 var(--font);color:var(--muted);margin-left:6px}
+.rw-voy .row{min-height:60px}
 .rw-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:30px 0 10px}
 .rw-h .sec{margin:0}
 .rw-pdf{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:#c62828;cursor:pointer}
