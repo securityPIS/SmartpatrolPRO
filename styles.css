@@ -909,6 +909,9 @@ a.rs:active{transform:scale(.98)}
 @media(max-width:480px){.onb-card>.btn{width:100%}}
 .onbform .onb-n{margin:-2px 0 14px;font-size:14px;line-height:1.45}
 .slot.off .pill,.rs .pill.off{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--muted)}
+/* Toleransi onboard: shift yang sedang berjalan saat kapal onboard (tidak wajib lapor, tetap bisa diisi) */
+.pill.tol{background:transparent;box-shadow:none;border:1.5px dashed var(--muted);padding:4.5px 7.5px;color:var(--ink)}
+.fs.tol{border-style:dashed}
 .kp-oleh{color:var(--muted)}
 /* Sebelum kapal onboard: patroli, aktivitas, dan dokumen terkunci (petugas) */
 .pr.kunci{color:var(--muted)}
