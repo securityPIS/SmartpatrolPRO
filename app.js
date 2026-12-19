@@ -1177,11 +1177,15 @@ function errRutin(st) {
     if (!F.h.lokasi.trim()) e.push('Lokasi');
     if (!F.h.cuaca) e.push('Cuaca');
     if (!F.h.seclevel) e.push('Security level');
+    { const run = kondisiJalan(mine());
+      if (run && !F.h.masih) e.push(`Apakah aktivitas masih ${AKT[run.akt].nama}?`);
+      if (!run || F.h.masih === 'Tidak') e.push(...errKondisi(F.h.ganti || {})); }
     if (!String(F.h.voyage || '').trim()) e.push('Nomor voyage');
     if (!(Number.isInteger(num(F.h.crew)) && num(F.h.crew) > 0)) e.push('Crew on board (jumlah orang)');
     if (!String(F.h.kapten || '').trim()) e.push('Nama kapten kapal');
     if (!String(F.h.asal || '').trim()) e.push('Port asal');
     if (!String(F.h.tujuan || '').trim()) e.push('Port tujuan');
+    if (!String(F.h.muatan || '').trim()) e.push('Jenis muatan');
     if (!String(F.h.kapasitasKl || '').trim()) e.push('Kapasitas muatan (KL)');
     else if (!(angkaKapasitas(F.h.kapasitasKl) > 0)) e.push('Kapasitas muatan harus angka KL, mis. 30000');
   } else if (st <= NT()) {
@@ -1259,10 +1263,29 @@ function rekamKondisi(o, lokasi, patroliId) {
 }
 // Konfirmasi "masih <kondisi>": waktu dan petugas terakhir yang memastikan kondisi kapal belum berganti.
 const konfirmasiRec = (run, via) => ({ ...run, sync: 'antri', updatedAt: new Date().toISOString(), data: { ...run.data, konfirmasi: { at: new Date().toISOString(), petugasNama: namaP(me), via, n: (run.data.konfirmasi?.n || 0) + 1 } } });
-// Info aktivitas kapal di langkah Kondisi patroli (hanya lihat; diganti dari Beranda).
-function aktInfo() {
-  const run = kondisiJalan(mine());
-  return `<div class="kd-run">${ic(run ? AKT[run.akt].ic : 'anchor', 20)}<div><b>Aktivitas kapal: ${run ? esc(aktNama(run)) : 'belum tercatat'}</b><small>${run ? `Sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${lamaJalan(run)}. ` : ''}Diganti lewat tombol Ganti aktivitas di Beranda.</small></div></div>`;
+// Aktivitas kapal di langkah Kondisi patroli: "Apakah aktivitas masih <aktivitas di Beranda>?". Tidak = isian ganti aktivitas,
+// sama dengan Ganti aktivitas di Beranda (aktivitas lama selesai dan aktivitas baru mulai di jam yang sama, masuk timeline, badge
+// aktivitas di Beranda ikut berganti). Belum ada aktivitas tercatat: langsung pilih aktivitas kapal sekarang.
+const gantiBaru = () => ({ kondisi: '', akm: {}, aks: { foto: [], tm: {} } });
+function aktPatroli(h) {
+  const run = kondisiJalan(mine()), g = h.ganti ||= gantiBaru(), opts = KONDISI.map(x => x[0]).filter(l => !run || K_AKT[l] !== run.akt);
+  const tanya = run ? fld(`Apakah aktivitas masih ${AKT[run.akt].nama}?`, chips('h.masih', ['Ya', 'Tidak'], h.masih), { req: 1, hint: `Tercatat di Beranda sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${lamaJalan(run)}${run.data.mulai.lokasi ? ` ∙ ${run.data.mulai.lokasi}` : ''}.${h.masih === 'Tidak' ? ' Isi pergantiannya di bawah; aktivitas di Beranda ikut berganti.' : ''}` }) : '';
+  const ganti = !run || h.masih === 'Tidak';
+  return `<section class="kd akt-p"><h3 class="kd-h">${ic(run ? AKT[run.akt].ic : 'anchor', 18)} Aktivitas kapal${run ? '' : '<small>Belum tercatat di Beranda. Pilih aktivitas kapal sekarang.</small>'}</h3>
+${tanya}${ganti ? `${fld(run ? 'Berganti menjadi' : 'Aktivitas kapal sekarang', chips('h.ganti.kondisi', opts, g.kondisi), { req: 1, hint: run && ['loading', 'discharge', 'bunker'].includes(run.akt) ? `Setelah ${AKT[run.akt].nama} biasanya Berlayar. Ganti bila berbeda.` : '' })}${kondisiForm(g, 'h.ganti')}` : ''}</section>`;
+}
+// Pergantian aktivitas dari langkah Kondisi dicatat langsung (saat bagian Kondisi disimpan atau laporan dikirim), memakai lokasi
+// patroli. Setelah itu pertanyaan kembali menjadi "masih <aktivitas baru>?" = Ya. Hasil false bila jam pergantian tidak valid.
+async function terapkanAktPatroli() {
+  const h = F.h, run = kondisiJalan(mine());
+  if ((run && h.masih !== 'Tidak') || !h.ganti?.kondisi) return true;
+  const kd = rekamKondisi(h.ganti, String(h.lokasi || '').trim());
+  if (kd.err) { showErr([kd.err]); return false; }
+  for (const r of kd.recs) await save(r);
+  const n = h.ganti.kondisi, sdg = kd.recs.find(r => r.data.selesai?.sounding === 'Sudah');
+  h.masih = 'Ya'; h.ganti = gantiBaru(); LS.del('tundaCek'); saveDraft(); sync();
+  toast(`${n} dicatat di aktivitas kapal.${sdg ? ` Isi laporan sounding ${AKT[sdg.akt].nama} lewat menu Dokumen setelah patroli.` : ''}`);
+  return true;
 }
 function stepHeader(si, late) {
   const h = F.h;
@@ -1270,7 +1293,7 @@ function stepHeader(si, late) {
   return `<div class="mini">${shipSVG(allStates(), null, { sm: 1, nav: 1 })}</div><h2 class="st">Kondisi saat patroli</h2>${gpsChip()}
 ${late ? `<div class="callout warn">Waktu patroli ${si.label} (${win(si)}) sudah lewat. Laporan akan ditandai terlambat.</div>` : ''}
 ${envCard()}
-${aktInfo()}
+${aktPatroli(F.h)}
 ${fld('Security level (ISPS)', `<div class="seclv">${[1, 2, 3].map(n => `<button type="button" class="chip lv${n}" data-chip="h.seclevel" data-val="${n}" aria-pressed="${h.seclevel === String(n)}"><b>${n}</b><span>${['Normal', 'Meningkat', 'Khusus'][n - 1]}</span></button>`).join('')}</div>`, { req: 1, hint: h.seclevel && h.seclevel === lastSecLevel() ? 'Terisi dari laporan sebelumnya. Ubah bila security level kapal sudah berganti.' : 'Sesuai yang ditetapkan Flag State / CSO untuk kapal saat ini.' })}
 ${fi('Lokasi', 'h.lokasi', h.lokasi, { req: 1, list: 'dl-pel', ph: h.kondisi === 'Berlayar' ? 'Nama perairan atau posisi' : 'Pelabuhan / terminal', hint: env?.tempat ? `Terisi otomatis dari ${env.src === 'gps' ? 'GPS' : 'perkiraan lokasi jaringan'}. Ganti dengan nama pelabuhan atau terminal bila perlu.` : '' })}${dl('dl-pel', PELABUHAN)}
 ${fld('Cuaca', chips('h.cuaca', ['Cerah', 'Berawan', 'Hujan', 'Badai'], h.cuaca), { req: 1, hint: auto ? 'Terisi otomatis dari Open-Meteo. Ubah bila berbeda dengan kondisi di lapangan.' : '' })}
@@ -1287,7 +1310,7 @@ ${dariLoading ? `<p class="callout">${ic('check', 16)} Nomor voyage ${esc(run.da
 ${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
 <div class="grid2">${fi('Crew on board', 'h.crew', h.crew, { req: 1, type: 'number', ph: 'Jumlah orang' })}${fi('Nama kapten kapal', 'h.kapten', h.kapten, { req: 1, ph: 'Nama nakhoda' })}</div>
 <div class="grid2">${fi('Port asal', 'h.asal', h.asal, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
-<div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { req: 1, im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
+<div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { req: 1, list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { req: 1, im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
 <small class="note-s">Spesifikasi kapal. Isian ini disimpan ke Data kapal dan menggantikan isian supervisor.</small></section>`;
 }
 // nav: opsi denah; titik di denah bisa diketuk untuk pindah ke titik lain.
@@ -1373,10 +1396,14 @@ async function kirimRutin() {
   const si = slotInfo(F.key, F.tanggal);
   if (new Date() >= si.end) { toast('Waktu shift sudah habis. Laporan tidak bisa dikirim.'); F = null; return go('#/home'); }
   for (let s = 0; s <= NT() + 1; s++) { const e = errRutin(s); if (e.length) { F.step = s; return showErr(e); } }
+  if (!(await terapkanAktPatroli())) { F.step = 0; return render(); }
   const rec = base('rutin');
   const pos = posisi();
   // Aktivitas kapal saat patroli dikirim (dicatat dari Beranda, tidak diisi di patroli).
-  const { akm, aks, ...hdr } = F.h, run = kondisiJalan(mine()), akRecs = [];
+  // ganti (isian pergantian aktivitas, berisi foto) tidak ikut kepala laporan; pergantiannya sudah tercatat sebagai aktivitas.
+  const { akm, aks, ganti, masih, ...hdr } = F.h, run = kondisiJalan(mine()), akRecs = [];
+  // Jawaban "Ya, masih" memastikan aktivitas kapal belum berganti (mengganti pertanyaan Cek aktivitas kapal).
+  if (run && masih === 'Ya') akRecs.push(konfirmasiRec(run, 'patroli'));
   ['voyage', 'kapten', 'asal', 'tujuan', 'muatan'].forEach(k => { hdr[k] = String(hdr[k] || '').trim().replace(/\s+/g, ' '); });
   hdr.kapasitasKl = angkaKapasitas(hdr.kapasitasKl) > 0 ? String(angkaKapasitas(hdr.kapasitasKl)) : '';
   muatanKeDataKapal(hdr);
@@ -3684,11 +3711,14 @@ const ACT = {
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
   reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); R = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
   // Simpan bagian patroli: isian tetap divalidasi; kalau lengkap, simpan ke draf lalu kembali ke beranda.
-  simpanBagian: () => {
+  simpanBagian: async () => {
     if (new Date() >= slotInfo(F.key, F.tanggal).end) { toast('Waktu shift sudah habis. Laporan tidak bisa disimpan.'); F = null; return go('#/home'); }
     const e = errRutin(F.step); if (e.length) return showErr(e);
     const n = ['Kondisi', ...TITIK.map(T => T.nama)][F.step];
-    F.err = null; saveDraft(); go('#/home'); scrollTo(0, 0); toast(`${n} tersimpan`);
+    // Bagian Kondisi: pergantian aktivitas kapal (jawaban "Tidak") langsung dicatat ke aktivitas kapal dan badge Beranda.
+    const ganti = F.step === 0 && F.h.ganti?.kondisi && (F.h.masih === 'Tidak' || !kondisiJalan(mine()));
+    if (F.step === 0 && !(await terapkanAktPatroli())) return;
+    F.err = null; saveDraft(); go('#/home'); scrollTo(0, 0); if (!ganti) toast(`${n} tersimpan`);
   },
   prev: () => { F.err = null; F.step = Math.max(0, F.step - 1); saveDraft(); render(); scrollTo(0, 0); },
   pickShift: el => { homeShift = el.dataset.k; render(); },
