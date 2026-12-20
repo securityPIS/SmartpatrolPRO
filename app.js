@@ -147,7 +147,7 @@ const stepOk = x => /^\d+$/.test(x ?? '') && +x <= NT() + 1;
 
 const SEGEL1 = [{ k: 'segel', l: 'Nomor segel manifold / valve (sebelum)', hint: 'Pisahkan dengan koma' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
 const SEGEL2 = [{ k: 'segel', l: 'Nomor segel (sesudah)', req: 1 }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }];
-const CARGO = [{ k: 'muatan', l: 'Jenis muatan', t: 'sel', o: MUATAN, req: 1 }, { k: 'voyage', l: 'Nomor voyage' }, { k: 'hadir', l: 'Pihak yang hadir', t: 'multi', o: ['Surveyor', 'Loading Master', 'Bea Cukai', 'Pihak Terminal'] }, ...SEGEL1];
+const CARGO = [{ k: 'muatan', l: 'Jenis muatan', t: 'sel', o: MUATAN, req: 1 }, { k: 'voyage', l: 'Nomor voyage', req: 1, warn: 'Nomor voyage bisa diminta ke crew kapal' }, { k: 'hadir', l: 'Pihak yang hadir', t: 'multi', o: ['Surveyor', 'Loading Master', 'Bea Cukai', 'Pihak Terminal'] }, ...SEGEL1];
 // Selesai Loading/Discharge: nomor segel dan foto boleh dikosongkan.
 const CARGO_END = [{ k: 'segel', l: 'Nomor segel (sesudah)', hint: 'Opsional' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }, { k: 'stop', l: 'Ada penghentian sementara?', t: 'yn', req: 1 }, { k: 'stopAlasan', l: 'Alasan dan jam penghentian', req: 1, show: d => d.stop === 'ya' }];
 const GERAK = [{ k: 'pandu', l: 'Pandu naik', t: 'yn' }, { k: 'tug', l: 'Jumlah kapal tunda', t: 'num' }];
@@ -722,8 +722,8 @@ const yn = (p, v, a = 'Ya', b = 'Tidak', tone) => `<div class="yn${tone ? ' tone
 const inp = (p, v, o = {}) => `<input id="${idOf(p)}" data-bind="${p}" type="${o.type || 'text'}" value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.list ? ` list="${o.list}"` : ''}${o.re ? ' data-re' : ''}${o.im ? ` inputmode="${o.im}"` : o.type === 'number' ? ' inputmode="decimal"' : ''} autocomplete="off">`;
 const sel = (p, opts, v, o = {}) => `<select id="${idOf(p)}" data-bind="${p}"${o.re ? ' data-re' : ''}><option value="">Pilih…</option>${opts.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}"${val === v ? ' selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
 const ta = (p, v, ph = '') => `<textarea id="${idOf(p)}" data-bind="${p}" rows="3" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
-const fld = (label, inner, o = {}) => `<div class="fld">${o.for ? `<label for="${o.for}">` : '<div class="lbl">'}${esc(label)}${o.req ? ' <b class="req" aria-label="wajib">*</b>' : ''}${o.for ? '</label>' : '</div>'}${inner}${o.hint ? `<small>${esc(o.hint)}</small>` : ''}</div>`;
-const fi = (label, p, v, o = {}) => fld(label, inp(p, v, o), { req: o.req, hint: o.hint, for: idOf(p) });
+const fld = (label, inner, o = {}) => `<div class="fld">${o.for ? `<label for="${o.for}">` : '<div class="lbl">'}${esc(label)}${o.req ? ' <b class="req" aria-label="wajib">*</b>' : ''}${o.for ? '</label>' : '</div>'}${inner}${o.warn ? `<small class="warn">${ic('alert', 16)}${esc(o.warn)}</small>` : ''}${o.hint ? `<small>${esc(o.hint)}</small>` : ''}</div>`;
+const fi = (label, p, v, o = {}) => fld(label, inp(p, v, o), { req: o.req, hint: o.hint, warn: o.warn, for: idOf(p) });
 const photos = (p, arr = [], max = 3, label = '', doc) => `<div class="photos">${arr.map((f, i) => `<figure class="ph">${f.type === 'application/pdf' ? `<div class="pdf">${ic('doc', 28)}<span>${esc(f.name)}</span></div>` : `<img src="${f.src}" alt="Foto ${i + 1}">`}<button type="button" class="rm" data-rm="${p}" data-i="${i}" aria-label="Hapus berkas">${ic('x', 16)}</button></figure>`).join('')}${arr.length < max ? `<button type="button" class="ph add" data-${doc ? 'doc' : 'cam'}="${p}" data-label="${esc(label)}" data-max="${max}">${ic(doc ? 'plus' : 'camera', 24)}<span>${doc ? 'Unggah' : 'Ambil foto'}</span></button>` : ''}</div>`;
 const dl = (id, list) => `<datalist id="${id}">${list.map(p => `<option value="${esc(p)}">`).join('')}</datalist>`;
 const errBox = () => (F?.err?.length ? `<div class="callout bad" role="alert"><b>Belum lengkap</b><ul>${F.err.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>` : '');
@@ -757,7 +757,7 @@ const w5View = x => `<div class="w5v"><div class="w5v-h"><b>${esc(x.butir)}</b><
 
 function fspec(f, p, d) {
   if (f.show && !f.show(d)) return '';
-  const path = `${p}.${f.k}`, v = d[f.k], o = { req: f.req, hint: typeof f.hint === 'function' ? f.hint(d) : f.hint };
+  const path = `${p}.${f.k}`, v = d[f.k], o = { req: f.req, warn: f.warn, hint: typeof f.hint === 'function' ? f.hint(d) : f.hint };
   switch (f.t) {
     case 'chips': return fld(f.l, chips(path, f.o, v), o);
     case 'multi': return fld(f.l, chips(path, f.o, v, true), o);
@@ -1307,7 +1307,7 @@ function voyageFields(h) {
   const sama = k => !!h[k] && String(h[k]).trim() === last[k].trim();
   return `<section class="kd voy"><h3 class="kd-h">${ic('unberth', 18)} Data voyage<small>Untuk Laporan Voyage. Terisi dari patroli sebelumnya; ubah hanya bila berganti.</small></h3>
 ${dariLoading ? `<p class="callout">${ic('check', 16)} Nomor voyage ${esc(run.data.mulai.voyage.trim())} diambil dari Loading ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Periksa port asal dan port tujuan.</p>` : baru ? `<p class="callout warn">${ic('alert', 16)} Loading baru dimulai ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)}. Apakah ini voyage baru? Periksa nomor voyage, port asal, dan port tujuan.</p>` : ''}
-${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
+${fi('Nomor voyage', 'h.voyage', h.voyage, { req: 1, warn: 'Nomor voyage bisa diminta ke crew kapal', ph: 'Contoh: 042/XII', hint: sama('voyage') ? 'Sama dengan patroli sebelumnya. Ganti saat voyage baru dimulai.' : 'Laporan dengan nomor voyage yang sama dikelompokkan dalam satu Laporan Voyage.' })}
 <div class="grid2">${fi('Crew on board', 'h.crew', h.crew, { req: 1, type: 'number', ph: 'Jumlah orang' })}${fi('Nama kapten kapal', 'h.kapten', h.kapten, { req: 1, ph: 'Nama nakhoda' })}</div>
 <div class="grid2">${fi('Port asal', 'h.asal', h.asal, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal asal' })}${fi('Port tujuan', 'h.tujuan', h.tujuan, { req: 1, list: 'dl-pel', ph: 'Pelabuhan / terminal tujuan' })}</div>
 <div class="grid2">${fi('Jenis muatan', 'h.muatan', h.muatan || '', { req: 1, list: 'dl-muatan', ph: 'Pilih atau ketik' })}${fi('Kapasitas muatan (KL)', 'h.kapasitasKl', h.kapasitasKl || '', { req: 1, im: 'decimal', ph: 'Contoh: 30000' })}</div>${dl('dl-muatan', MUATAN)}
