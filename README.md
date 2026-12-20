@@ -121,7 +121,7 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Batas durasi wajar: Berlayar 72 j, Labuh Jangkar 48 j, Loading 24 j, Discharge 24 j, Bunkering 8 j (`BATAS_JAM` di `app.js`). Cek tiap 2 jam (`KONF_JAM`, aktivitas di `CEK_AKT`), tanda "belum dicek" di dashboard setelah 4 jam (`KONF_SUP`).
 - **Beranda**: ringkasan laporan lain hari ini berisi sounding, LoP, dokumen lain, dan temuan (tanpa daftar aktivitas).
 - **Supervisor**: kolom Aktivitas kapal di dashboard (lama, tanda melebihi batas atau belum dicek) dan jumlah "aktivitas perlu dicek"; tabel **Durasi aktivitas kapal** di halaman Laporan dan PDF (total & jumlah kali per kapal, rata-rata per kali); teks WhatsApp menyertakan jam dan durasi tiap aktivitas.
-- Menu **History** berisi aktivitas sekarang, total durasi tiap aktivitas 30 hari terakhir, dan timeline dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
+- Menu **History** berisi aktivitas sekarang dan timeline dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
 
 ## Koreksi laporan patroli
 

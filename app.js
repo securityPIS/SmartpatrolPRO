@@ -1555,15 +1555,11 @@ function korRiwayat(r) {
 
 /* ---------- Tampilan: aktivitas ---------- */
 function vAktivitas() { const c = ctxPetugas(); return { title: 'History aktivitas', sub: c.k.nama, body: aktivitasBody(c) }; }
-// History aktivitas: timeline semua kondisi/aktivitas kapal, terbaru di atas, dengan durasinya.
+// History aktivitas: aktivitas sekarang lalu timeline semua kondisi/aktivitas kapal, terbaru di atas, dengan durasinya.
 // Kondisi dicatat dari patroli (langkah Kondisi); aktivitas jenis lama yang masih berjalan bisa diselesaikan petugas dari sini.
 function aktivitasBody(c) {
   const now = Date.now(), reps = c.reps.filter(r => r.type === 'aktivitas' && r.data?.mulai?.at).sort(byMulai);
   const akhir = r => (r.data.selesai ? +new Date(r.data.selesai.at) : now);
-  // Total durasi tiap jenis dalam 30 hari terakhir (bagian yang masuk rentang saja).
-  const awal = now - 30 * 864e5, tot = {};
-  reps.forEach(r => { const a = Math.max(awal, +new Date(r.data.mulai.at)), b = akhir(r); if (b > a) tot[r.akt] = (tot[r.akt] || 0) + (b - a); });
-  const sum = Object.entries(tot).sort((x, y) => y[1] - x[1]).map(([k, ms]) => `<span class="htl-s k-${k}"><i class="htl-k">${ic(AKT[k]?.ic || 'dots', 14)}</i>${esc(AKT[k]?.nama || k)}<b>${durHari(ms)}</b></span>`).join('');
   const run = kondisiJalan(c.reps);
   let hari = '';
   const items = reps.map(r => {
@@ -1575,8 +1571,6 @@ function aktivitasBody(c) {
     return `${sep}<li class="htl-i k-${r.akt}${x ? '' : ' run'}"><i class="htl-k">${ic(A.ic || 'dots', 16)}</i><div class="htl-c"><a class="htl-a" href="${c.det}${r.id}"><span class="htl-t"><b>${esc(aktNama(r))}</b>${x ? '' : '<span class="pill open">Berlangsung</span>'}${tem}</span><span class="htl-dur">${durHari(akhir(r) - new Date(m.at))}</span></a><small>${waktu}${m.lokasi ? ` ∙ ${esc(m.lokasi)}` : ''}${m.posisi ? ` ∙ ${esc(m.posisi)}${m.mitra ? ` (${esc(m.mitra)})` : ''}` : ''}${m.petugasNama ? ` ∙ ${esc(m.petugasNama)}` : ''}</small>${aksi}</div></li>`;
   }).join('');
   return `<section class="kd-now">${run ? `<span class="htl-k big">${ic(AKT[run.akt].ic, 22)}</span><div><small>Aktivitas sekarang</small><b>${esc(aktNama(run))}</b><small>sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${durHari(now - new Date(run.data.mulai.at))}</small></div>${c.ro ? '' : c.k?.mulaiJaga ? '<a class="btn sm onband2" href="#/kondisi">Ganti aktivitas</a>' : kunciBtn()}` : `<span class="htl-k big">${ic('anchor', 22)}</span><div><small>Aktivitas sekarang</small><b>Belum tercatat</b><small>${c.ro ? 'Belum dicatat petugas.' : c.k?.mulaiJaga ? 'Catat lewat tombol Catat aktivitas di Beranda.' : 'Tekan Mulai onboard di Beranda dulu.'}</small></div>`}</section>
-<p class="meta" style="margin-top:12px">Catat setiap pergantian aktivitas kapal saat terjadi lewat tombol Ganti aktivitas di Beranda. Aktivitas sebelumnya selesai di jam yang sama, jadi durasinya tercatat di sini.</p>
-${sum ? `<h2 class="sec">Total 30 hari terakhir</h2><div class="htl-sum">${sum}</div>` : ''}
 <h2 class="sec">Timeline</h2>
 ${items ? `<ol class="htl">${items}</ol>` : '<p class="empty">Belum ada aktivitas kapal tercatat.</p>'}`;
 }
