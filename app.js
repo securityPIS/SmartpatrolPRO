@@ -1364,7 +1364,7 @@ function vRutin(key, step) {
   const shut = (icon, b, p, extra = '') => ({ back: '#/home', title: `Patroli ${si.label}`, body: `<div class="emptyst">${ic(icon, 32)}<b>${b}</b><p>${p}</p>${extra}<a class="btn primary" href="#/home">Ke beranda</a></div>` });
   if (now < si.start) return shut('clock', 'Belum dibuka', `Patroli ${si.label} dibuka pukul ${pad(si.start.getHours())}.00.`);
   const rep = sudahLapor(F.key, F.tanggal);
-  if (rep) return shut('check', 'Sudah dilaporkan', `Patroli ${si.label} hari ini sudah dikirim pukul ${hm(rep.createdAt)}. ${alasanTolakKoreksi(rep) ? 'Laporan yang sudah dikirim tidak bisa diubah lagi.' : ` Salah isi? Laporan bisa dikoreksi dengan alasan sampai ${tgl(batasKoreksi(rep))} ${hm(batasKoreksi(rep))}.`}`, `<a class="btn ghost" href="#/detail/${rep.id}">Lihat laporan</a>${alasanTolakKoreksi(rep) ? '' : `<a class="btn ghost" href="#/koreksi/${rep.id}">${ic('edit', 18)} Koreksi laporan</a>`}`);
+  if (rep) return shut('check', 'Sudah dilaporkan', `Patroli ${si.label} hari ini sudah dikirim pukul ${hm(rep.createdAt)}. ${alasanTolakKoreksi(rep) ? 'Laporan yang sudah dikirim tidak bisa diubah lagi.' : ' Salah isi? Laporan bisa dikoreksi dengan justifikasi.'}`, `<a class="btn ghost" href="#/detail/${rep.id}">Lihat laporan</a>${alasanTolakKoreksi(rep) ? '' : `<a class="btn ghost" href="#/koreksi/${rep.id}">${ic('edit', 18)} Koreksi laporan</a>`}`);
   // Shift yang sudah lewat dikunci: tidak bisa diisi atau diubah lagi.
   if (now >= si.end) return shut('lock', 'Shift sudah terlewat', `Waktu patroli ${si.label} (${win(si)}) sudah habis, jadi laporannya tidak bisa diisi atau diubah lagi.`);
   const names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
@@ -1429,23 +1429,18 @@ async function kirimRutin() {
 }
 
 /* ---------- Koreksi laporan patroli ---------- */
-// Petugas di kapal yang sama bisa mengoreksi laporan patroli sampai 24 jam setelah dikirim, dengan alasan wajib.
+// Petugas di kapal yang sama bisa mengoreksi laporan patroli kapan saja (tanpa batas waktu), dengan justifikasi wajib.
 // Tidak berubah: shift, jam kirim, status terlambat, aktivitas kapal, dan foto lama (foto hanya bisa ditambah).
 // Tiap koreksi dicatat di data.koreksi: waktu, petugas, alasan, bagian yang berubah, dan isi sebelum dikoreksi.
-// Server juga menyimpan salinan isi lama setiap laporan diubah (tabel laporan_riwayat) dan menolak perubahan laporan patroli
-// oleh petugas lewat 7 hari (lebih longgar dari 24 jam, untuk koreksi yang antre di HP tanpa sinyal).
-const KOREKSI_JAM = 24;
+// Server juga menyimpan salinan isi lama setiap laporan diubah (tabel laporan_riwayat).
 const KOR_PERNYATAAN = 'Saya bertanggung jawab sepenuhnya atas laporan yang dikoreksi';
 // Syarat sebelum isian laporan bisa dikoreksi: justifikasi dan centang pernyataan tanggung jawab.
 const errKorMulai = () => [...(String(F.alasan || '').trim().length < 10 ? ['Justifikasi koreksi (minimal 10 huruf)'] : []), ...(F.tanggung !== 'ya' ? [`Centang pernyataan "${KOR_PERNYATAAN}"`] : [])];
 const KOR_H = [['lokasi', 'Lokasi'], ['cuaca', 'Cuaca'], ['seclevel', 'Security level'], ['voyage', 'Nomor voyage'], ['crew', 'Crew on board'], ['kapten', 'Nama kapten kapal'], ['asal', 'Port asal'], ['tujuan', 'Port tujuan'], ['muatan', 'Jenis muatan'], ['kapasitasKl', 'Kapasitas muatan (KL)']];
 const korKey = () => 'koreksi.' + me.id;
-const batasKoreksi = r => new Date(new Date(r.createdAt).getTime() + KOREKSI_JAM * 3600e3);
 // '' = boleh dikoreksi; selain itu alasan tidak bisa.
 function alasanTolakKoreksi(r) {
   if (!me || r?.type !== 'rutin' || r.kapalId !== me.kapal) return 'Hanya petugas di kapal ini yang bisa mengoreksi laporan patroli.';
-  const b = batasKoreksi(r);
-  if (new Date() >= b) return `Batas koreksi ${KOREKSI_JAM} jam sudah lewat (sampai ${tgl(b)} ${hm(b)}). Hubungi supervisor bila laporan perlu diperbaiki.`;
   const ts = r.data.titik || [];
   if (ts.map(t => t.key).join() !== TITIK.map(T => T.key).join()) return 'Daftar checkpoint sudah diubah supervisor sejak laporan ini dikirim, jadi laporan tidak bisa dikoreksi di aplikasi. Hubungi supervisor.';
   const f = { key: r.data.key, h: { kondisi: r.data.header?.kondisi || '' } };
@@ -1498,17 +1493,17 @@ function vKoreksi(id, step) {
   if (F?.kind !== 'koreksi' || F.id !== id) { const d = LS.get(korKey()); F = d?.kind === 'koreksi' && d.id === id && d.dasar === (r.updatedAt || r.createdAt) ? d : korDariLaporan(r); }
   if (F.dasar !== (r.updatedAt || r.createdAt)) { F = korDariLaporan(r); toast('Laporan ini baru saja diubah. Isian koreksi dimuat ulang dari versi terbaru.'); }
   if (F.mulai && step != null && /^\d+$/.test(step) && +step <= NT() + 1) { F.step = +step; F.err = null; history.replaceState(null, '', `#/koreksi/${id}`); }
-  const si = slotInfo(F.key, F.tanggal), st = F.step, b = batasKoreksi(r), names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
+  const si = slotInfo(F.key, F.tanggal), st = F.step, names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
   const tabs = `<div class="chips kor-tabs" role="group" aria-label="Bagian laporan">${names.map((n, i) => `<button type="button" class="chip" data-act="goto" data-s="${i}" aria-pressed="${i === st}">${esc(n)}</button>`).join('')}</div>`;
   const kotakJ = (ro) => `${fld('Justifikasi koreksi', ro ? `<p class="kor-j">${esc(F.alasan.trim())}</p>` : ta('alasan', F.alasan, 'Contoh: salah menandai "Tidak sesuai" di titik Haluan, seharusnya Sesuai'), { req: 1, for: ro ? '' : idOf('alasan'), hint: ro ? '' : 'Jelaskan apa yang salah dan mengapa perlu dikoreksi. Justifikasi dan isi sebelum dikoreksi tercatat di laporan dan terlihat oleh supervisor.' })}
 <button type="button" class="check" ${ro ? 'disabled' : 'data-chip="tanggung" data-val="ya"'} aria-pressed="${F.tanggung === 'ya'}"><i>${ic('check', 14)}</i>${esc(KOR_PERNYATAAN)}.</button>`;
   if (!F.mulai) {
-    const body = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}. Bisa dikoreksi sampai ${tgl(b)} ${hm(b)}.</p>
+    const body = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}.</p>
 <h2 class="st">Justifikasi koreksi</h2><p class="muted">Isi justifikasi dan centang pernyataan di bawah dulu. Setelah itu isian laporan bisa dikoreksi.</p>
 ${kotakJ(false)}${errBox()}`;
     return { back, title: 'Koreksi laporan', sub: `Justifikasi ∙ Patroli ${si.label}`, body, bar: '<button type="button" class="btn ghost" data-act="korBatal">Batal</button><button type="button" class="btn primary grow" data-act="korMulai">Mulai koreksi</button>' };
   }
-  const info = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}. Bisa dikoreksi sampai ${tgl(b)} ${hm(b)}. Jam patroli, aktivitas kapal, dan foto lama tidak berubah; foto hanya bisa ditambah.</p>`;
+  const info = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}. Jam patroli, aktivitas kapal, dan foto lama tidak berubah; foto hanya bisa ditambah.</p>`;
   let body;
   if (st === 0) {
     const h = F.h;
@@ -1544,7 +1539,7 @@ async function kirimKoreksi() {
   done(online() ? 'Koreksi tersimpan, sedang dikirim…' : 'Koreksi tersimpan di HP. Akan dikirim otomatis saat ada sinyal.');
 }
 // Tombol koreksi di detail laporan patroli (HP petugas).
-const korTombol = r => (alasanTolakKoreksi(r) ? '' : `<div class="kor-cta"><a class="btn ghost" href="#/koreksi/${r.id}">${ic('edit', 18)} Koreksi laporan</a><small class="note-s">Bisa dikoreksi dengan alasan sampai ${tgl(batasKoreksi(r))} ${hm(batasKoreksi(r))}.</small></div>`);
+const korTombol = r => (alasanTolakKoreksi(r) ? '' : `<div class="kor-cta"><a class="btn kor-btn" href="#/koreksi/${r.id}">${ic('edit', 18)} Koreksi laporan</a><small class="note-s">Justifikasi wajib diisi; isi sebelum dikoreksi tetap tercatat.</small></div>`);
 // Riwayat koreksi di detail laporan: siapa, kapan, alasan, bagian yang berubah, dan isi sebelumnya.
 function korRiwayat(r) {
   const ks = r.data.koreksi; if (!ks?.length) return '';
@@ -1876,7 +1871,7 @@ function detailBody(r, ro = false) {
   let b = '';
   if (r.type === 'rutin') {
     const h = r.data.header;
-    b = `${ro ? '' : korTombol(r)}<div class="sum">${shipSVG(Object.fromEntries(r.data.titik.map(t => [t.key, t.status])))}</div>
+    b = `<div class="sum">${shipSVG(Object.fromEntries(r.data.titik.map(t => [t.key, t.status])))}</div>
 <dl class="kv"><dt>Shift</dt><dd>${SLOTS[r.data.key].label} ∙ ${tgl(fromYmd(r.data.tanggal))}${korN(r) || r.data.terlambat ? ` ∙ <span class="pill ${clsLapor(r)}">${stLapor(r)}</span>` : ''}</dd><dt>Aktivitas kapal</dt><dd>${esc(h.kondisi) || '–'}</dd><dt>Lokasi</dt><dd>${esc(h.lokasi)}</dd>${h.seclevel ? `<dt>Security level</dt><dd>${secPill(h.seclevel)}</dd>` : ''}${voyKv(h)}<dt>Cuaca</dt><dd>${esc(h.cuaca)}${h.terang ? ` ∙ penerangan ${h.terang === 'ya' ? 'memadai' : 'kurang'}` : ''}</dd>${h.wx ? `<dt>Data cuaca</dt><dd>${esc(h.wx.cuaca)} ${esc(h.wx.suhu)}°C ∙ angin ${esc(h.wx.angin)} km/j dari ${esc(h.wx.arah)}${h.wx.gelombang != null ? ` ∙ gelombang ${esc(h.wx.gelombang)} m` : ''}<br><small class="muted">Open-Meteo, ${hm(h.wx.at)}</small></dd>` : ''}</dl>`
       + r.data.titik.map(t => {
         const T = TITIK.find(x => x.key === t.key);
@@ -1901,7 +1896,7 @@ function detailBody(r, ro = false) {
     b = `<dl class="kv"><dt>Nomor</dt><dd>${esc(d.no)}</dd><dt>Tanggal</dt><dd>${tgl(fromYmd(d.tgl))}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}<dt>Dari → ke</dt><dd>${esc(d.oleh)} → ${esc(d.ke)}</dd><dt>Perihal</dt><dd>${esc(d.perihal)}</dd>${d.status ? `<dt>Status</dt><dd>${esc(d.status)}</dd>` : ''}</dl><p style="margin:0 0 16px">${esc(d.ringkas)}</p>${gallery(d.dok)}`;
   }
   const meta = `<dl class="kv"><dt>Dibuat oleh</dt><dd>${esc(r.petugasNama)}</dd><dt>Waktu</dt><dd>${tglPanjang(r.createdAt)} ∙ ${hm(r.createdAt)} ${tz()}</dd><dt>Posisi</dt><dd>${r.gps ? `${posTxt(r.gps)}<br>${mapLink(mapsUrl(r.gps), 'Lihat di Google Maps')}` : 'Tidak tersedia'}</dd><dt>Status kirim</dt><dd>${r.sync === 'terkirim' ? `Terkirim ${hm(r.serverAt)}` : 'Menunggu sinyal'}</dd></dl>`;
-  return b + meta;
+  return b + meta + (r.type === 'rutin' && !ro ? korTombol(r) : '');
 }
 
 /* ---------- Tampilan: dashboard supervisor ---------- */
