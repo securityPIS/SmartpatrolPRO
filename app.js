@@ -1199,7 +1199,7 @@ function errRutin(st) {
     if (itemsOf(T).some(([k]) => !t.items[k])) e.push('Semua butir daftar periksa');
     if (!t.foto.length) e.push('Minimal 1 foto');
     noItems(i).forEach(([k, l]) => e.push(...errW5(t.tm[k], l)));
-  } else if (F.kind === 'koreksi') { if (String(F.alasan || '').trim().length < 10) e.push('Alasan koreksi (minimal 10 huruf)'); }
+  } else if (F.kind === 'koreksi') e.push(...errKorMulai());
   else if (F.setuju !== 'ya') e.push('Centang pernyataan bahwa laporan benar');
   return e;
 }
@@ -1430,6 +1430,9 @@ async function kirimRutin() {
 // Server juga menyimpan salinan isi lama setiap laporan diubah (tabel laporan_riwayat) dan menolak perubahan laporan patroli
 // oleh petugas lewat 7 hari (lebih longgar dari 24 jam, untuk koreksi yang antre di HP tanpa sinyal).
 const KOREKSI_JAM = 24;
+const KOR_PERNYATAAN = 'Saya bertanggung jawab sepenuhnya atas laporan yang dikoreksi';
+// Syarat sebelum isian laporan bisa dikoreksi: justifikasi dan centang pernyataan tanggung jawab.
+const errKorMulai = () => [...(String(F.alasan || '').trim().length < 10 ? ['Justifikasi koreksi (minimal 10 huruf)'] : []), ...(F.tanggung !== 'ya' ? [`Centang pernyataan "${KOR_PERNYATAAN}"`] : [])];
 const KOR_H = [['lokasi', 'Lokasi'], ['cuaca', 'Cuaca'], ['seclevel', 'Security level'], ['voyage', 'Nomor voyage'], ['crew', 'Crew on board'], ['kapten', 'Nama kapten kapal'], ['asal', 'Port asal'], ['tujuan', 'Port tujuan'], ['muatan', 'Jenis muatan'], ['kapasitasKl', 'Kapasitas muatan (KL)']];
 const korKey = () => 'koreksi.' + me.id;
 const batasKoreksi = r => new Date(new Date(r.createdAt).getTime() + KOREKSI_JAM * 3600e3);
@@ -1455,7 +1458,7 @@ function korDariLaporan(r) {
     berkasDi(o).forEach(f => { f.kunci = 1; });
     return o;
   });
-  return { kind: 'koreksi', id: r.id, dasar: r.updatedAt || r.createdAt, kapal: r.kapalId, key: r.data.key, tanggal: r.data.tanggal, step: 0, alasan: '',
+  return { kind: 'koreksi', id: r.id, dasar: r.updatedAt || r.createdAt, kapal: r.kapalId, key: r.data.key, tanggal: r.data.tanggal, step: 0, alasan: '', tanggung: '', mulai: false,
     h: { kondisi: h0.kondisi || '', ...Object.fromEntries(KOR_H.map(([k]) => [k, h0[k] ?? ''])) }, tk: TITIK.map(T => T.key), t };
 }
 // Kepala dan titik laporan hasil koreksi (bentuknya sama dengan kirimRutin). Foto lama diambil dari laporan, lalu foto baru.
@@ -1489,9 +1492,17 @@ function vKoreksi(id, step) {
   if (tolak) { if (F?.kind === 'koreksi') F = null; return { back, title: 'Koreksi laporan', body: `<div class="emptyst">${ic('lock', 32)}<b>Tidak bisa dikoreksi</b><p>${esc(tolak)}</p><a class="btn primary" href="${back}">Lihat laporan</a></div>` }; }
   if (F?.kind !== 'koreksi' || F.id !== id) { const d = LS.get(korKey()); F = d?.kind === 'koreksi' && d.id === id && d.dasar === (r.updatedAt || r.createdAt) ? d : korDariLaporan(r); }
   if (F.dasar !== (r.updatedAt || r.createdAt)) { F = korDariLaporan(r); toast('Laporan ini baru saja diubah. Isian koreksi dimuat ulang dari versi terbaru.'); }
-  if (step != null && /^\d+$/.test(step) && +step <= NT() + 1) { F.step = +step; F.err = null; history.replaceState(null, '', `#/koreksi/${id}`); }
+  if (F.mulai && step != null && /^\d+$/.test(step) && +step <= NT() + 1) { F.step = +step; F.err = null; history.replaceState(null, '', `#/koreksi/${id}`); }
   const si = slotInfo(F.key, F.tanggal), st = F.step, b = batasKoreksi(r), names = ['Kondisi', ...TITIK.map(T => T.nama), 'Ringkasan'];
   const tabs = `<div class="chips kor-tabs" role="group" aria-label="Bagian laporan">${names.map((n, i) => `<button type="button" class="chip" data-act="goto" data-s="${i}" aria-pressed="${i === st}">${esc(n)}</button>`).join('')}</div>`;
+  const kotakJ = (ro) => `${fld('Justifikasi koreksi', ro ? `<p class="kor-j">${esc(F.alasan.trim())}</p>` : ta('alasan', F.alasan, 'Contoh: salah menandai "Tidak sesuai" di titik Haluan, seharusnya Sesuai'), { req: 1, for: ro ? '' : idOf('alasan'), hint: ro ? '' : 'Jelaskan apa yang salah dan mengapa perlu dikoreksi. Justifikasi dan isi sebelum dikoreksi tercatat di laporan dan terlihat oleh supervisor.' })}
+<button type="button" class="check" ${ro ? 'disabled' : 'data-chip="tanggung" data-val="ya"'} aria-pressed="${F.tanggung === 'ya'}"><i>${ic('check', 14)}</i>${esc(KOR_PERNYATAAN)}.</button>`;
+  if (!F.mulai) {
+    const body = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}. Bisa dikoreksi sampai ${tgl(b)} ${hm(b)}.</p>
+<h2 class="st">Justifikasi koreksi</h2><p class="muted">Isi justifikasi dan centang pernyataan di bawah dulu. Setelah itu isian laporan bisa dikoreksi.</p>
+${kotakJ(false)}${errBox()}`;
+    return { back, title: 'Koreksi laporan', sub: `Justifikasi ∙ Patroli ${si.label}`, body, bar: '<button type="button" class="btn ghost" data-act="korBatal">Batal</button><button type="button" class="btn primary grow" data-act="korMulai">Mulai koreksi</button>' };
+  }
   const info = `<p class="callout warn">${ic('edit', 16)} Koreksi laporan Patroli ${si.label} ∙ ${tgl(fromYmd(F.tanggal))}, dikirim ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}. Bisa dikoreksi sampai ${tgl(b)} ${hm(b)}. Jam patroli, aktivitas kapal, dan foto lama tidak berubah; foto hanya bisa ditambah.</p>`;
   let body;
   if (st === 0) {
@@ -1507,7 +1518,7 @@ ${voyageFields(h, { koreksi: 1 })}`;
     const ubah = korUbah(r, korData(r));
     body = `<h2 class="st">Ringkasan koreksi</h2>
 ${ubah.length ? `<div class="callout"><b>Bagian yang diubah</b><ul>${ubah.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<div class="callout">Belum ada isian yang diubah. Buka bagian yang salah lewat tombol di atas.</div>`}
-${fld('Alasan koreksi', ta('alasan', F.alasan, 'Contoh: salah menandai "Tidak sesuai" di titik Haluan, seharusnya Sesuai'), { req: 1, for: idOf('alasan'), hint: 'Alasan dan isi sebelum dikoreksi tercatat di laporan dan terlihat oleh supervisor.' })}`;
+${kotakJ(true)}<button type="button" class="link" data-act="korUbahJ">${ic('edit', 16)} Ubah justifikasi</button>`;
   }
   const bar = `<button type="button" class="btn ghost" data-act="korBatal">Batal</button>${st <= NT() ? `<button type="button" class="btn primary grow" data-act="korLanjut">Lanjut ${ic('chev', 18)}</button>` : '<button type="button" class="btn primary grow" data-act="kirimKoreksi">Kirim koreksi</button>'}`;
   return { back, title: 'Koreksi laporan', sub: `${names[st]} ∙ Patroli ${si.label}`, body: info + tabs + body + errBox(), bar };
@@ -1515,11 +1526,12 @@ ${fld('Alasan koreksi', ta('alasan', F.alasan, 'Contoh: salah menandai "Tidak se
 async function kirimKoreksi() {
   const r = R.find(x => x.id === F?.id); if (!r) { F = null; return go('#/riwayat'); }
   const tolak = alasanTolakKoreksi(r); if (tolak) { toast(tolak); F = null; return go(`#/detail/${r.id}`); }
+  if (!F.mulai || errKorMulai().length) { F.mulai = false; return showErr(errKorMulai()); }
   for (let s = 0; s <= NT() + 1; s++) { const e = errRutin(s); if (e.length) { F.step = s; return showErr(e); } }
   const d = korData(r), ubah = korUbah(r, d);
   if (!ubah.length) { F.step = NT() + 1; return showErr(['Belum ada isian yang diubah']); }
   const now = new Date().toISOString();
-  const entri = { at: now, petugasId: me.id, petugasNama: namaP(me), alasan: F.alasan.trim(), ubah, sebelum: tanpaBerkas({ header: r.data.header, titik: r.data.titik }) };
+  const entri = { at: now, petugasId: me.id, petugasNama: namaP(me), alasan: F.alasan.trim(), pernyataan: KOR_PERNYATAAN, ubah, sebelum: tanpaBerkas({ header: r.data.header, titik: r.data.titik }) };
   const rec = { ...r, sync: 'antri', updatedAt: now, data: { ...r.data, header: d.hdr, titik: d.titik, koreksi: [...(r.data.koreksi || []), entri] } };
   // Muatan yang dikoreksi di laporan patroli terbaru ikut ke Data kapal (sama dengan saat laporan dikirim).
   if (['muatan', 'kapasitasKl'].some(k => String(r.data.header?.[k] ?? '') !== String(d.hdr[k] ?? '')) && !mine().some(x => x.type === 'rutin' && x.createdAt > r.createdAt)) muatanKeDataKapal(d.hdr);
@@ -1538,7 +1550,7 @@ function korRiwayat(r) {
     (s.titik || []).forEach(t => { if (x.ubah.includes(t.nama)) rows.push(`<dt>${esc(t.nama)}</dt><dd>${esc(stTxt(t))}${(t.temuan || []).map(m => `<br><small>${esc(m.butir || '')}: ${esc(m.apa || '-')}</small>`).join('')}${t.catatan ? `<br><small>Catatan: ${esc(t.catatan)}</small>` : ''}</dd>`); });
     return rows.length ? `<details><summary>Isi sebelum dikoreksi</summary><dl class="kv sm">${rows.join('')}</dl></details>` : '';
   };
-  return `<section class="dt kor"><div class="dt-h"><h3>${ic('edit', 18)} Dikoreksi ${ks.length}×</h3></div><ol class="kor-l">${[...ks].reverse().map(x => `<li><b>${tgl(x.at)} ${hm(x.at)} ∙ ${esc(x.petugasNama)}</b><small>Diubah: ${esc(x.ubah.join(', '))}</small><p>${esc(x.alasan)}</p>${lama(x)}</li>`).join('')}</ol></section>`;
+  return `<section class="dt kor"><div class="dt-h"><h3>${ic('edit', 18)} Dikoreksi ${ks.length}×</h3></div><ol class="kor-l">${[...ks].reverse().map(x => `<li><b>${tgl(x.at)} ${hm(x.at)} ∙ ${esc(x.petugasNama)}</b><small>Diubah: ${esc(x.ubah.join(', '))}</small><p>${esc(x.alasan)}</p>${x.pernyataan ? `<small>${ic('check', 14)} ${esc(x.pernyataan)}</small>` : ''}${lama(x)}</li>`).join('')}</ol></section>`;
 }
 
 /* ---------- Tampilan: aktivitas ---------- */
@@ -3844,6 +3856,8 @@ const ACT = {
   },
   korLanjut: () => { const e = errRutin(F.step); if (e.length) return showErr(e); F.err = null; F.step = Math.min(NT() + 1, F.step + 1); saveDraft(); render(); scrollTo(0, 0); },
   kirimKoreksi: () => kirimKoreksi(),
+  korMulai: () => { const e = errKorMulai(); if (e.length) return showErr(e); F.mulai = true; F.step = 0; F.err = null; saveDraft(); render(); scrollTo(0, 0); },
+  korUbahJ: () => { F.mulai = false; F.err = null; saveDraft(); render(); scrollTo(0, 0); },
   korBatal: () => { if (!confirm('Batalkan koreksi? Perubahan yang belum dikirim dihapus.')) return; const id = F?.id; LS.del(korKey()); F = null; go(id ? `#/detail/${id}` : '#/riwayat'); },
   prev: () => { F.err = null; F.step = Math.max(0, F.step - 1); saveDraft(); render(); scrollTo(0, 0); },
   pickShift: el => { homeShift = el.dataset.k; render(); },

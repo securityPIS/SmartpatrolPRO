@@ -937,3 +937,4 @@ a.rs:active{transform:scale(.98)}
 .kor-l li p{margin:4px 0}
 .kor-l details summary{cursor:pointer;font-weight:600;font-size:14px}
 .ph-lama{position:absolute;left:4px;bottom:4px;display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:700}
+.kor-j{margin:0;padding:12px 14px;border-radius:8px;background:var(--surface2);white-space:pre-wrap}
