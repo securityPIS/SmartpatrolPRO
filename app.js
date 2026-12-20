@@ -25,8 +25,33 @@ const setP = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce(
 /* ---------- Supabase ---------- */
 const CFG = window.SP_CONFIG || {};
 const CLOUD = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase?.createClient);
+// Batas waktu tiap permintaan ke server. Sinyal lemah di laut bisa membuat permintaan menggantung tanpa akhir, sehingga
+// antrean kirim ikut diam. Sampai server mulai menjawab: 60 detik ditambah waktu unggah berkas pada ±4 KB/detik (foto
+// 300 KB ≈ 2 menit), paling lama 15 menit. Saat jawaban dibaca: batal bila 30 detik tidak ada data masuk (unduhan besar
+// yang lambat tapi masih berjalan tidak diputus). Lewat batas = gagal sementara, dicoba lagi otomatis.
+const ukuranBody = b => (!b ? 0 : typeof b === 'string' ? b.length : b instanceof Blob ? b.size : b.byteLength != null ? b.byteLength
+  : b instanceof FormData ? [...b.values()].reduce((n, v) => n + (typeof v === 'string' ? v.length : v.size || 0), 0) : 0);
+async function fetchBatas(url, opt = {}) {
+  const ctl = new AbortController(), luar = opt.signal;
+  const batal = () => ctl.abort(new DOMException('Server tidak menjawab (batas waktu habis)', 'TimeoutError'));
+  if (luar) { if (luar.aborted) ctl.abort(luar.reason); else luar.addEventListener('abort', () => ctl.abort(luar.reason), { once: true }); }
+  let t = setTimeout(batal, Math.min(900e3, 60e3 + ukuranBody(opt.body) / 4.096));
+  const ulang = () => { clearTimeout(t); t = setTimeout(batal, 30e3); };
+  try {
+    const res = await fetch(url, { ...opt, signal: ctl.signal });
+    ulang();
+    let isi;
+    if (res.body?.getReader) {
+      const rd = res.body.getReader(), parts = [];
+      let n = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; ulang(); }
+      isi = new Uint8Array(n); n = 0; parts.forEach(p => { isi.set(p, n); n += p.length; });
+    } else isi = await res.arrayBuffer();
+    return new Response([101, 204, 205, 304].includes(res.status) ? null : isi, { status: res.status, statusText: res.statusText, headers: res.headers });
+  } finally { clearTimeout(t); }
+}
 // Dua sesi terpisah di satu HP: petugas (sesi anonim yang lolos cek NRP) dan supervisor (email + password).
-const sbOpt = key => ({ auth: { storageKey: key, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+const sbOpt = key => ({ auth: { storageKey: key, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: fetchBatas } });
 const sbP = CLOUD ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, sbOpt('sp-auth-petugas')) : null;
 const sbS = CLOUD ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, sbOpt('sp-auth-supervisor')) : null;
 
@@ -364,10 +389,149 @@ const tx = async (mode, fn) => { const d = await db(); return new Promise((res, 
 const putR = r => tx('readwrite', s => s.put(r));
 const allR = () => tx('readonly', s => s.getAll());
 const clearR = () => tx('readwrite', s => s.clear());
-async function save(r) { await putR(r); const i = R.findIndex(x => x.id === r.id); if (i >= 0) R[i] = r; else R.push(r); }
+const memoriPenuh = e => e?.name === 'QuotaExceededError' || /quota|penuh/i.test(String(e?.message || ''));
+async function save(r) {
+  try { await putR(r); }
+  catch (e) { toast(memoriPenuh(e) ? 'Memori HP penuh: laporan belum tersimpan. Hapus foto/video lain di HP lalu simpan lagi.' : 'Laporan belum tersimpan di HP. Coba simpan lagi.'); throw e; }
+  const i = R.findIndex(x => x.id === r.id); if (i >= 0) R[i] = r; else R.push(r);
+}
 const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, petugasNama: namaP(me), createdAt: new Date().toISOString(), gps: posisi(), sync: 'antri' });
 
+/* ---------- Draf formulir (IndexedDB) ---------- */
+// Isian yang belum disimpan/dikirim: patroli (draft.<petugas> = shift berjalan, prev.draft.<petugas> = shift sebelumnya) dan
+// satu draf per formulir lain (form.<petugas>.<jenis>: ganti aktivitas, selesaikan aktivitas, sounding, LoP, dokumen lain).
+// Disimpan di database terpisah dari laporan, jadi tidak terbatas ±5 MB seperti localStorage (draf versi lama ada di sana dan
+// dipindah otomatis). Foto disimpan sekali dalam bentuk biner (ukuran file asli) di tabel 'foto'; simpanan draf berikutnya
+// hanya menulis isian teksnya. DRAF = salinan di memori yang dibaca tampilan tanpa menunggu: kunci → { at, f }.
+const FORM_DRAF = ['kondisi', 'selesai', 'sounding', 'lop', 'doklain'];
+const formKey = kind => `form.${me.id}.${kind}`;
+const DRAF = new Map();
+const fotoDraf = new Set(); // pid foto yang sudah ada di tabel foto
+// IndexedDB di Safari iPhone kadang tidak menjawab saat dibuka: setelah 4 detik dianggap gagal (petugas diberi tahu lewat
+// gagalDraf), dan simpanan berikutnya membuka ulang database.
+let drafDbP;
+const drafDb = () => (drafDbP ??= new Promise((res, rej) => {
+  const r = indexedDB.open(CLOUD ? 'smartpatrol-cloud-draf' : 'smartpatrol-opr-draf', 1);
+  let lewat = false;
+  const t = setTimeout(() => { lewat = true; drafDbP = null; rej(new Error('Penyimpanan draf di HP belum menjawab')); }, 4000);
+  r.onupgradeneeded = () => { r.result.createObjectStore('draf', { keyPath: 'k' }); r.result.createObjectStore('foto', { keyPath: 'pid' }); };
+  r.onsuccess = () => { clearTimeout(t); if (lewat) r.result.close(); else res(r.result); };
+  r.onerror = () => { clearTimeout(t); drafDbP = null; rej(r.error); };
+}));
+const drafTx = async (mode, fn) => {
+  const d = await drafDb();
+  return new Promise((res, rej) => {
+    const t = d.transaction(['draf', 'foto'], mode), out = fn(t.objectStore('draf'), t.objectStore('foto'));
+    t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Penyimpanan draf dibatalkan'));
+  });
+};
+// Semua operasi tulis draf berjalan satu per satu (tidak saling menimpa, pembersihan foto tidak bentrok dengan penyimpanan).
+let drafAntrean = Promise.resolve();
+const serialDraf = fn => { const p = drafAntrean.then(fn); drafAntrean = p.catch(() => {}); return p; };
+const B64 = /^data:([^;,]*)[^,]*;base64,/;
+function keBiner(url) { const b = atob(url.slice(url.indexOf(',') + 1)), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+function keDataUrl(buf, type) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return `data:${type};base64,${btoa(s)}`; }
+// Isian draf tanpa isi foto: src diganti 'idb:<pid>' (fotonya ada di tabel foto).
+const kerangka = f => JSON.parse(JSON.stringify(f, function (k, v) { return k === 'src' && typeof v === 'string' && this.pid && B64.test(v) ? `idb:${this.pid}` : v; }));
+async function tulisDraf(k, f) {
+  const files = berkasDi(f).filter(x => typeof x.src === 'string' && B64.test(x.src));
+  files.forEach(x => { x.pid ||= uid(); });
+  const baru = files.filter(x => !fotoDraf.has(x.pid)).map(x => ({ pid: x.pid, type: B64.exec(x.src)[1] || x.type || '', buf: keBiner(x.src) }));
+  const rec = { k, at: DRAF.get(k)?.at || new Date().toISOString(), d: kerangka(f) };
+  await drafTx('readwrite', (sd, sf) => { baru.forEach(x => sf.put(x)); sd.put(rec); });
+  baru.forEach(x => fotoDraf.add(x.pid));
+}
+// Foto yang tidak lagi dipakai draf mana pun dihapus (draf terkirim/dibuang, atau foto dihapus dari formulir).
+async function bersihFoto() {
+  const ada = await drafTx('readonly', (sd, sf) => sf.getAllKeys());
+  const pakai = new Set([...DRAF.values()].flatMap(e => berkasDi(e.f).map(x => x.pid)).filter(Boolean)), buang = ada.filter(p => !pakai.has(p));
+  if (!buang.length) return;
+  await drafTx('readwrite', (sd, sf) => { buang.forEach(p => sf.delete(p)); });
+  buang.forEach(p => fotoDraf.delete(p));
+}
+let drafErrAt = 0;
+function gagalDraf(e) {
+  console.warn('Draf belum tersimpan', e);
+  if (Date.now() - drafErrAt < 30000) return;
+  drafErrAt = Date.now();
+  toast(memoriPenuh(e) ? 'Memori HP penuh: draf belum tersimpan. Hapus foto/video lain di HP.' : 'Draf belum tersimpan di HP. Isian tetap ada selama aplikasi terbuka.');
+}
+// Penyimpanan ditunda sebentar supaya ketikan beruntun cukup ditulis sekali; langsung ditulis saat aplikasi ke latar belakang
+// (mis. kamera dibuka), karena HP bisa menutup aplikasi yang ada di latar belakang.
+const drafTunda = new Set();
+let drafTimer = 0;
+function antreDraf(k) { drafTunda.add(k); clearTimeout(drafTimer); drafTimer = setTimeout(tulisAntreDraf, 300); }
+function tulisAntreDraf() {
+  clearTimeout(drafTimer);
+  const ks = [...drafTunda]; drafTunda.clear();
+  return Promise.all(ks.map(k => serialDraf(async () => {
+    const e = DRAF.get(k);
+    if (e) return tulisDraf(k, e.f);
+    await drafTx('readwrite', sd => { sd.delete(k); });
+    await bersihFoto();
+  }).catch(gagalDraf)));
+}
+const drafGet = k => DRAF.get(k)?.f || null;
+function drafSet(k, f) { DRAF.set(k, { at: new Date().toISOString(), f }); antreDraf(k); }
+function drafDel(k) { DRAF.delete(k); antreDraf(k); }
+function hapusSemuaDraf() { DRAF.clear(); fotoDraf.clear(); return serialDraf(() => drafTx('readwrite', (sd, sf) => { sd.clear(); sf.clear(); })).catch(gagalDraf); }
+// Ganti 'idb:<pid>' dengan data fotonya. Foto yang datanya hilang dibuang dari daftarnya.
+function pulihkan(o, ambil) {
+  const foto = x => x && typeof x === 'object' && typeof x.src === 'string' && x.src.startsWith('idb:');
+  const isi = x => { const s = ambil(x.src.slice(4), x.type); if (s) x.src = s; return !!s; };
+  if (Array.isArray(o)) { for (let i = o.length - 1; i >= 0; i--) { if (foto(o[i])) { if (!isi(o[i])) o.splice(i, 1); } else pulihkan(o[i], ambil); } }
+  else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (foto(v)) { if (!isi(v)) delete o[k]; } else pulihkan(v, ambil); }
+  return o;
+}
+// Draf versi lama (localStorage) langsung terbaca saat aplikasi dibuka, lalu dipindah ke IndexedDB oleh muatDraf.
+const drafLama = [];
+try {
+  const pre = lsKey('draft').slice(0, -5);
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i), k = key?.startsWith(pre) ? key.slice(pre.length) : '';
+    if (!/^(prev\.)?draft\./.test(k)) continue;
+    try { const f = JSON.parse(localStorage.getItem(key)); if (f && typeof f === 'object') { DRAF.set(k, { at: new Date().toISOString(), f }); drafLama.push(k); } } catch { /* draf rusak: dilewati */ }
+  }
+} catch { /* localStorage tidak bisa dibaca */ }
+// Saat aplikasi dibuka: baca semua draf dan fotonya ke memori, pindahkan draf versi lama, lalu buang foto yang tidak terpakai.
+// Isian yang lebih baru (draf versi lama atau isian sejak aplikasi dibuka) tidak ditimpa.
+async function muatDraf() {
+  const [rows, fotos] = await Promise.all([drafTx('readonly', sd => sd.getAll()), drafTx('readonly', (sd, sf) => sf.getAll())]);
+  const by = new Map(fotos.map(x => [x.pid, x])), jadi = new Map();
+  fotos.forEach(x => fotoDraf.add(x.pid));
+  const ambil = (pid, type) => { if (!jadi.has(pid)) { const b = by.get(pid); jadi.set(pid, b ? keDataUrl(b.buf, b.type || type || 'application/octet-stream') : null); } return jadi.get(pid); };
+  for (const row of rows) if (!DRAF.has(row.k)) DRAF.set(row.k, { at: row.at, f: pulihkan(row.d, ambil) });
+  await serialDraf(async () => {
+    for (const k of drafLama) {
+      const e = DRAF.get(k);
+      try { if (e) await tulisDraf(k, e.f); localStorage.removeItem(lsKey(k)); } catch (err) { gagalDraf(err); }
+    }
+    await bersihFoto();
+  });
+}
+// Minta penyimpanan permanen (sekali per sesi), supaya browser tidak menghapus laporan dan draf saat ruang HP menipis.
+let persistDiminta = false;
+function mintaPersist() {
+  if (persistDiminta || !navigator.storage?.persist) return;
+  persistDiminta = true;
+  navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
+}
+// Peringatan ruang HP: dicek saat aplikasi dibuka dan setelah foto ditambahkan, paling sering tiap 10 menit.
+let ruangAt = 0;
+async function cekRuang() {
+  if (!navigator.storage?.estimate || Date.now() - ruangAt < 600e3) return;
+  ruangAt = Date.now();
+  try {
+    const { usage = 0, quota = 0 } = await navigator.storage.estimate(), sisa = quota - usage;
+    if (quota && sisa < 50 * 1048576) toast(`Memori HP hampir penuh (sisa ±${Math.max(0, Math.round(sisa / 1048576))} MB). Hapus foto/video lain supaya laporan dan draf tetap tersimpan.`);
+  } catch { /* tidak didukung */ }
+}
+
 let syncing = false;
+// Kirim antrean berurutan. Gagal sementara (sinyal putus, batas waktu, server gangguan) = antrean berhenti dan dicoba lagi
+// nanti. Ditolak permanen oleh server = laporan ditandai 'gagal' lalu dilewati, supaya laporan di belakangnya tetap terkirim;
+// laporannya tetap di HP dan bisa dikirim ulang dari Riwayat. Ditolak aturan akses: sesi dicek dulu (sesi terputus = antrean
+// ditahan sampai NRP dimasukkan lagi), lalu dicoba sekali lagi sebelum dianggap ditolak.
 async function sync() {
   kirimOnboard(); // start onboard yang tercatat di HP ini tapi belum terkirim
   if (!online() || syncing || (CLOUD && sesiPutus)) return;
@@ -375,32 +539,66 @@ async function sync() {
   if (!q.length) return;
   syncing = true; updSync();
   let n = 0, gagal = null;
+  const tolak = [];
   if (CLOUD) {
+    const coba = r => kirimLaporan(r).then(async () => { r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); delete r.gagal; await putR(r); return null; }, e => e);
     for (const r of q) {
-      try { await kirimLaporan(r); r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; updSync(); }
-      catch (e) { gagal = e; break; }
+      let e = await coba(r);
+      if (e && ditolakAkses(e)) {
+        try { await cekSesi(); } catch (e2) { gagal = e2; break; }
+        if (sesiPutus) { gagal = e; break; }
+        e = await coba(r);
+      }
+      if (!e) { n++; updSync(); continue; }
+      if (!ditolakTetap(e)) { gagal = e; break; }
+      console.warn('Laporan ditolak server', r.id, e);
+      r.sync = 'gagal'; r.gagal = { at: new Date().toISOString(), pesan: alasanGagal(e) };
+      await putR(r).catch(() => {}); tolak.push(r); updSync();
     }
   } else {
     await new Promise(r => setTimeout(r, 900)); // simulasi unggah ke server
     if (online()) for (const r of q) { r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; }
   }
   syncing = false; updSync();
-  if (n) toast(n > 1 ? `${n} laporan terkirim` : 'Laporan terkirim');
-  if (gagal) {
-    console.warn('Kirim laporan gagal', gagal);
-    // Ditolak aturan akses: periksa apakah sesi HP ini masih terhubung ke petugas (kalau tidak, minta NRP lagi).
-    if (CLOUD && ditolakAkses(gagal)) cekSesi().then(() => { if (!sesiPutus) toast(pesanAwan(gagal, 'Laporan belum terkirim')); }, () => toast(pesanAwan(gagal, 'Laporan belum terkirim')));
-    else toast(pesanAwan(gagal, 'Laporan belum terkirim'));
-  }
-  if (n && ['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
+  if (gagal) console.warn('Kirim laporan gagal', gagal);
+  const pesan = [n ? (n > 1 ? `${n} laporan terkirim` : 'Laporan terkirim') : '', tolak.length ? `${tolak.length} laporan ditolak server dan ditandai gagal (lihat Riwayat)` : '',
+    gagal && !(CLOUD && sesiPutus) ? pesanAwan(gagal, n || tolak.length ? 'Sisanya belum terkirim' : 'Laporan belum terkirim') : ''].filter(Boolean);
+  if (pesan.length) toast(pesan.join('. '));
+  if ((n || tolak.length) && ['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
+}
+// Laporan yang ditolak server dikirim ulang atas permintaan petugas (mis. setelah supervisor membereskan penugasannya).
+function kirimUlang(rs) {
+  rs.forEach(r => { r.sync = 'antri'; delete r.gagal; putR(r).catch(() => {}); });
+  render();
+  if (!online()) return toast('Belum ada sinyal. Laporan dikirim ulang otomatis saat ada sinyal.');
+  toast(rs.length > 1 ? `Mengirim ulang ${rs.length} laporan…` : 'Mengirim ulang laporan…'); sync();
+}
+const gagalList = () => R.filter(r => r.sync === 'gagal').sort(byCreated);
+// Banner di Beranda dan daftar di atas Riwayat untuk laporan yang ditolak server.
+function gagalBanner(riwayat) {
+  const g = gagalList(); if (!g.length) return '';
+  const tombol = riwayat ? '<button type="button" class="btn sm putus-b" data-act="kirimUlang">Kirim ulang</button>' : '<a class="btn sm putus-b" href="#/riwayat">Lihat</a>';
+  const ket = riwayat ? 'Buka laporannya untuk melihat alasan penolakan. Bila masalahnya sudah dibereskan supervisor, tekan Kirim ulang.' : 'Server menolaknya, jadi laporan lain tetap dikirim lebih dulu. Laporannya tetap tersimpan di HP.';
+  return `<section class="putus${riwayat ? ' rw-gagal' : ''}"><span class="putus-i">${ic('alert', 20)}</span><div class="putus-t"><b>${g.length} laporan gagal terkirim</b><small>${ket}</small></div>${tombol}</section>${riwayat ? `<div class="list">${g.map(r => itemRow(r)).join('')}</div>` : ''}`;
 }
 
 /* ---------- Server (Supabase): kirim & ambil ---------- */
-const ditolakAkses = e => /row-level security|violates|42501|JWT|not authenticated|tanpa sesi/i.test(String(e?.message || e || '') + (e?.code || ''));
+// Ditolak aturan akses (RLS) atau sesi login tidak berlaku. Pelanggaran aturan data lain (mis. check constraint) bukan masalah sesi.
+const ditolakAkses = e => /row-level security|42501|JWT|not authenticated|tanpa sesi/i.test(String(e?.message || e || '') + (e?.code || ''));
+// Status HTTP kesalahan Supabase (PostgREST/Storage); 0 bila permintaan tidak sampai ke server (sinyal putus, batas waktu).
+const statusOf = e => +(e?.status || e?.statusCode || 0) || 0;
+// Ditolak permanen = jawaban penolakan dari Supabase sendiri: status 4xx (selain sesi, batas waktu, dan terlalu sering) yang
+// membawa kode kesalahan Supabase. Selain itu dianggap sementara, termasuk jawaban yang tidak dikenal (mis. halaman login
+// Wi-Fi pelabuhan), supaya laporan tidak ditandai gagal hanya karena jaringan.
+const ditolakTetap = e => { const st = statusOf(e); return st >= 400 && st < 500 && ![401, 408, 425, 429].includes(st) && (!!e?.code || e?.name === 'StorageApiError'); };
+const alasanGagal = e => (ditolakAkses(e) || statusOf(e) === 403
+  ? 'Server menolak laporan ini: HP ini tidak lagi berhak menyimpan atau mengubahnya (mis. petugas sudah pindah kapal, atau laporannya sudah dihapus supervisor). Hubungi supervisor.'
+  : `Server menolak laporan ini (kode ${statusOf(e)}${e?.code ? ` ${e.code}` : ''}): ${String(e?.message || e).slice(0, 160)}`);
 const pesanAwan = (e, awal) => {
   const m = String(e?.message || e || '');
+  if (/fetch|network|failed|timeout|abort|batas waktu/i.test(m)) return `${awal}: sinyal terputus atau server tidak menjawab. Dicoba lagi otomatis.`;
   if (ditolakAkses(e)) return `${awal}: ${me && !SUP[route().r] ? 'sesi login terputus. Tekan "Perlu NRP" di atas lalu masukkan NRP Anda.' : 'akses ditolak server. Muat ulang halaman lalu masuk lagi.'}`;
-  if (/fetch|network|Failed|timeout/i.test(m)) return `${awal}: sinyal terputus. Dicoba lagi otomatis.`;
+  if (statusOf(e) >= 500) return `${awal}: server sedang gangguan. Dicoba lagi otomatis.`;
   return `${awal}: ${m.slice(0, 120)}`;
 };
 // Semua objek berkas (foto/PDF) di dalam laporan: objek yang punya src data: atau path di Storage.
@@ -415,20 +613,24 @@ async function kirimLaporan(r) {
   for (const f of berkasDi(r.data)) {
     if (f.path || !f.src?.startsWith('data:')) continue;
     f.pid ||= uid();
-    const path = `${r.kapalId}/${r.id}/${f.pid}.${extOf(f.type)}`, blob = await (await fetch(f.src)).blob();
-    const { error } = await sbP.storage.from('laporan').upload(path, blob, { contentType: f.type || blob.type, upsert: true });
+    const blob = await (await fetch(f.src)).blob(), naik = () => sbP.storage.from('laporan').upload(`${r.kapalId}/${r.id}/${f.pid}.${extOf(f.type)}`, blob, { contentType: f.type || blob.type, upsert: true });
+    let { error } = await naik();
+    // Berkas dengan nama ini sudah ada di server tapi milik sesi login lama (unggahan sebelumnya sempat masuk tanpa jawaban,
+    // lalu NRP dimasukkan ulang): tidak bisa ditimpa, jadi diunggah dengan nama baru.
+    if (error && ditolakAkses(error)) { f.pid = uid(); ({ error } = await naik()); }
     if (error) throw error;
-    f.path = path; await putR(r);
+    f.path = `${r.kapalId}/${r.id}/${f.pid}.${extOf(f.type)}`; await putR(r);
   }
   // 2. Rekaman laporan tanpa isi berkas (cukup path-nya).
   const isi = JSON.parse(JSON.stringify(r, function (k, v) { return k === 'src' && this.path ? undefined : v; }));
-  delete isi.sync; delete isi.serverAt;
+  delete isi.sync; delete isi.serverAt; delete isi.gagal;
   const row = { id: r.id, jenis: r.type, kapal_id: r.kapalId, petugas_id: r.petugasId, petugas_nama: r.petugasNama, dibuat: r.createdAt, diubah: r.updatedAt || null, isi };
   // Laporan yang sudah ada di server (mis. aktivitas yang diselesaikan rekan) diperbarui, bukan dibuat ulang.
   const q = r.serverAt ? sbP.from('laporan').update(row).eq('id', r.id).select('id') : sbP.from('laporan').upsert(row).select('id');
-  const { data, error } = await q;
-  if (error) throw error;
-  if (!data?.length) throw new Error('row-level security: laporan tidak bisa diperbarui');
+  const { data, error, status } = await q;
+  if (error) throw Object.assign(new Error(error.message || 'Server menolak laporan'), { code: error.code || '', status, details: error.details });
+  // Tidak ada baris yang berubah: laporannya sudah dihapus di server, atau aturan akses tidak mengizinkan HP ini mengubahnya.
+  if (!data?.length) throw Object.assign(new Error('row-level security: laporan tidak bisa diperbarui'), { code: '42501', status: 403 });
 }
 // Isi src berkas dari server dengan tautan bertanda tangan (berlaku 7 hari).
 async function isiSrc(sb, recs) {
@@ -458,7 +660,7 @@ async function gabungLaporan(sb, data) {
   const baru = [];
   for (const row of data) {
     const r = { ...row.isi, sync: 'terkirim', serverAt: row.diterima }, lokal = R.find(x => x.id === r.id);
-    if (lokal?.sync === 'antri') continue; // perubahan di HP ini belum terkirim: pakai yang lokal
+    if (lokal?.sync === 'antri' || lokal?.sync === 'gagal') continue; // perubahan di HP ini belum terkirim: pakai yang lokal
     if (lokal && (lokal.updatedAt || lokal.createdAt) === (r.updatedAt || r.createdAt) && lokal.serverAt) continue;
     if (lokal) { const src = Object.fromEntries(berkasDi(lokal.data).filter(f => f.pid && f.src).map(f => [f.pid, f.src])); berkasDi(r.data).forEach(f => { if (!f.src && src[f.pid]) f.src = src[f.pid]; }); }
     baru.push(r);
@@ -596,6 +798,8 @@ function syncBadge() {
   if (!online()) return `<i class="dot off"></i>Offline${q ? ` ∙ ${q} antre` : ''}`;
   if (CLOUD && sesiPutus && me) return `<button type="button" class="sync-nrp" data-act="sambung" aria-label="Sesi login terputus${q ? `, ${q} laporan belum terkirim` : ''}. Masukkan NRP">${ic('lock', 15)}Perlu NRP${q ? ` ∙ ${q}` : ''}</button>`;
   if (q) return `<i class="dot wait"></i>Mengirim ${q}`;
+  const g = R.filter(r => r.sync === 'gagal').length;
+  if (g && me) return `<a class="sync-gagal" href="#/riwayat" aria-label="${g} laporan gagal terkirim. Lihat di Riwayat">${ic('alert', 15)}${g} gagal</a>`;
   return '<i class="dot"></i><span class="quiet">Online</span>';
 }
 const updSync = () => { const el = $('#sync'); if (el) el.innerHTML = syncBadge(); };
@@ -878,7 +1082,7 @@ const lastVoy = () => {
 // Loading/Discharge terbaru kapal ini yang mencatat nomor voyage.
 const voyAktTerbaru = () => mine().filter(r => r.type === 'aktivitas' && String(r.data.mulai?.voyage ?? '').trim()).sort(byMulai)[0] || null;
 // Nomor voyage yang sedang berlaku: draf patroli di HP ini bila ada, lalu laporan patroli terakhir.
-const voyageSekarang = () => (me && LS.get(draftKey())?.h?.voyage?.trim()) || lastVoy().voyage;
+const voyageSekarang = () => (me && drafGet(draftKey())?.h?.voyage?.trim()) || lastVoy().voyage;
 // Baris data voyage di detail laporan patroli (laporan lama tanpa data voyage: tidak tampil).
 const voyKv = h => (h?.voyage ? `<dt>Nomor voyage</dt><dd>${esc(h.voyage)}</dd>${h.crew ? `<dt>Crew on board</dt><dd>${esc(h.crew)} orang</dd>` : ''}${h.kapten ? `<dt>Kapten kapal</dt><dd>${esc(h.kapten)}</dd>` : ''}${h.asal ? `<dt>Port asal</dt><dd>${esc(h.asal)}</dd>` : ''}${h.tujuan ? `<dt>Port tujuan</dt><dd>${esc(h.tujuan)}</dd>` : ''}${h.muatan || h.kapasitasKl ? `<dt>Muatan</dt><dd>${esc([h.muatan, angkaKapasitas(h.kapasitasKl) > 0 ? teksKL(angkaKapasitas(h.kapasitasKl)) : ''].filter(Boolean).join(' · '))}</dd>` : ''}` : '');
 const secPill = l => (l ? `<span class="pill ${l === '3' ? 'bad' : l === '2' ? 'warn' : 'ok'}">Security Level ${esc(l)}</span>` : '');
@@ -887,7 +1091,7 @@ const fmtVal = v => (Array.isArray(v) ? v.join(', ') : v === 'ya' ? 'Ya' : v ===
 // det = awal tautan detail laporan: #/detail/ di HP petugas, #/armada/<kapal>/detail/ untuk supervisor.
 function itemRow(r, det = '#/detail/') {
   const t = temuanOf(r), late = r.type === 'rutin' && r.data.terlambat;
-  return `<a class="row" href="${det}${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${late ? '<span class="pill warn">Terlambat</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : ''}</span></a>`;
+  return `<a class="row" href="${det}${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${late ? '<span class="pill warn">Terlambat</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : r.sync === 'gagal' ? `<span class="pill bad" title="Ditolak server">${ic('alert', 14)}Gagal</span>` : ''}</span></a>`;
 }
 // Supervisor (c.ro): tanpa tombol Selesaikan; kartu membuka detail aktivitasnya.
 const runCard = (r, c) => {
@@ -1006,7 +1210,7 @@ const ctxLihat = k => ({ k, reps: R.filter(r => r.kapalId === k.id), ro: true, d
 // Mode server: tabel patroli_berjalan (dikirim HP petugas). Prototipe: draf yang tersimpan di HP ini.
 function jalanOf(kid, key, tanggal) {
   if (CLOUD) return BERJALAN.find(b => b.kapal_id === kid && b.shift === key && b.tanggal === tanggal)?.status || null;
-  for (const p of PETUGAS) for (const d of [LS.get('draft.' + p.id), LS.get('prev.draft.' + p.id)]) {
+  for (const p of PETUGAS) for (const d of [drafGet('draft.' + p.id), drafGet('prev.draft.' + p.id)]) {
     const st = d?.kapal === kid && d.key === key && d.tanggal === tanggal ? statusDraf(d) : null;
     if (st) return st;
   }
@@ -1052,7 +1256,7 @@ ${c.ro ? '' : `<button type="button" class="btn sm sdg-b" data-act="sdgSudah" da
 const sdgPill = r => `<span class="pill sdgp" title="Tercatat selesai ${esc(AKT[r.akt].nama)} ${tgl(r.data.selesai.at)} ${hm(r.data.selesai.at)}; dokumen sounding belum ada">${ic('ruler', 14)}Sounding ${esc(AKT[r.akt].nama)} belum</span>`;
 // Buka halaman Laporan sounding untuk aktivitas r (tahap Sesudah). Isian sounding yang sedang dikerjakan tidak dibuang.
 function bukaSounding(r, back) {
-  if (F?.kind !== 'sounding') F = { kind: 'sounding', d: { akt: '', tahap: '', saksi: [], rows: [{ n: '', v: '', s: '', foto: [] }], dok: [] } };
+  if (F?.kind !== 'sounding') F = drafForm('sounding') || soundingBaru();
   F.d.akt = r.id; F.d.tahap ||= 'Sesudah'; F.back = back; F.err = null;
   go('#/sounding');
 }
@@ -1109,6 +1313,7 @@ ${lain.length ? `<div class="list">${lain.slice(0, maks).map(r => itemRow(r, c.d
 ${c.bawahHero || ''}
 ${ro && !CLOUD && !reps.length && !c.tanggal && sudahOnboard(k) ? `<p class="callout" style="margin-top:16px">Prototipe: belum ada laporan kapal ini di perangkat ini. Status kapal ini di dashboard memakai data contoh.</p>` : ''}
 ${!ro && CLOUD && sesiPutus ? putusBanner() : ''}
+${ro ? '' : gagalBanner()}
 ${!ro && !k.mulaiJaga ? onbKartu() : ''}
 ${dm ? '' : kondisiKartu(reps, c) + sdgBadge(reps, c)}
 <div class="slots">${slotCard('pagi')}${slotCard('malam')}</div>
@@ -1122,8 +1327,8 @@ ${ringkas}`;
 const draftKey = () => 'draft.' + me.id;
 // Dua slot draf: shift yang sedang berjalan + shift sebelumnya (supaya isian shift terlewat masih bisa dilihat).
 const isDraft = (d, key, tanggal) => d && d.kind === 'rutin' && d.v === 2 && d.key === key && d.tanggal === tanggal && d.kapal === me.kapal;
-function draftFor(key, tanggal) { const d = LS.get(draftKey()); return isDraft(d, key, tanggal) ? cocokkan(d) : null; }
-function draftLama(key, tanggal) { const d = LS.get(draftKey()), p = LS.get('prev.' + draftKey()); return cocokkan(isDraft(d, key, tanggal) ? d : isDraft(p, key, tanggal) ? p : null); }
+function draftFor(key, tanggal) { const d = drafGet(draftKey()); return isDraft(d, key, tanggal) ? cocokkan(d) : null; }
+function draftLama(key, tanggal) { const d = drafGet(draftKey()), p = drafGet('prev.' + draftKey()); return cocokkan(isDraft(d, key, tanggal) ? d : isDraft(p, key, tanggal) ? p : null); }
 // Checkpoint bisa diubah supervisor: isian draf dicocokkan ke daftar checkpoint sekarang lewat key-nya.
 const TITIK_V1 = ['anjungan', 'haluan', 'kanan', 'kiri', 'cctv']; // urutan draf lama (sebelum ada field tk)
 function cocokkan(d) {
@@ -1138,16 +1343,35 @@ function cocokkan(d) {
   return d;
 }
 const titikBaru = T => ({ ...(T.cctv ? { total: LS.get('cctv.' + me.kapal, ''), menyala: '' } : {}), items: {}, lain: '', foto: [], catatan: '', tm: {} });
+// Simpan isian formulir yang sedang dibuka sebagai draf (lihat Draf formulir). Patroli: draf shift lain pindah ke slot prev.
 function saveDraft() {
-  if (F?.kind !== 'rutin') return;
-  const old = LS.get(draftKey());
-  try {
-    if (old && (old.key !== F.key || old.tanggal !== F.tanggal)) { try { LS.set('prev.' + draftKey(), old); } catch { LS.del('prev.' + draftKey()); } }
-    LS.set(draftKey(), F);
-  } catch { /* kuota penuh: draf tidak tersimpan */ }
-  laporBerjalan(F);
+  clearTimeout(dtimer); dtimer = 0;
+  if (!F || !me) return;
+  if (F.kind === 'rutin') {
+    const old = drafGet(draftKey());
+    if (old && old !== F && (old.key !== F.key || old.tanggal !== F.tanggal)) drafSet('prev.' + draftKey(), old);
+    drafSet(draftKey(), F);
+    laporBerjalan(F);
+  } else if (FORM_DRAF.includes(F.kind)) { F.kapal ||= me.kapal; drafSet(formKey(F.kind), F); }
 }
-let dtimer; const saveDraftSoon = () => { clearTimeout(dtimer); dtimer = setTimeout(saveDraft, 400); };
+let dtimer = 0; const saveDraftSoon = () => { clearTimeout(dtimer); dtimer = setTimeout(saveDraft, 400); };
+// Draf formulir selain patroli untuk kapal petugas sekarang; cocok = syarat tambahan (mis. aktivitas yang sama).
+function drafForm(kind, cocok = () => true) {
+  const f = me && drafGet(formKey(kind));
+  if (!(f?.kind === kind && f.kapal === me.kapal && cocok(f))) return null;
+  f.err = null; return f;
+}
+// Formulir selesai disimpan/dikirim: drafnya dihapus.
+function tutupForm() {
+  if (F && me) { if (F.kind === 'rutin') drafDel(draftKey()); else if (FORM_DRAF.includes(F.kind)) drafDel(formKey(F.kind)); }
+  F = null;
+}
+// Keterangan di atas formulir selain patroli: isian tersimpan otomatis di HP, dengan tombol Buang draf.
+function drafInfo() {
+  const e = F && me && FORM_DRAF.includes(F.kind) ? DRAF.get(formKey(F.kind)) : null;
+  if (!e || e.f !== F) return '';
+  return `<div class="draf-i">${ic('check', 16)}<span>Draf tersimpan otomatis di HP ∙ ${ymd(new Date(e.at)) === ymd(new Date()) ? '' : `${tgl(e.at)} `}${hm(e.at)}</span><button type="button" class="link danger" data-act="buangDraf">Buang draf</button></div>`;
+}
 const newRutin = (key, tanggal) => ({
   kind: 'rutin', v: 2, kapal: me.kapal, key, tanggal, step: 0, setuju: '',
   h: { kondisi: K_LABEL[kondisiJalan(mine())?.akt] || '', lokasi: '', cuaca: '', seclevel: lastSecLevel(), ...lastVoy() },
@@ -1417,7 +1641,7 @@ async function kirimRutin() {
   }) };
   F.t.forEach((t, i) => { if (TITIK[i].cctv && t.total) LS.set('cctv.' + me.kapal, t.total); });
   for (const r of akRecs) await save(r);
-  await save(rec); LS.del(draftKey()); F = null; go('#/home');
+  await save(rec); tutupForm(); go('#/home');
   done();
 }
 
@@ -1460,11 +1684,12 @@ const sejakKonf = r => Date.now() - new Date(konfAt(r));
 const lewatBatas = r => !!BATAS_JAM[r.akt] && Date.now() - new Date(r.data.mulai.at) > BATAS_JAM[r.akt] * 3600e3;
 function vKondisi() {
   const run = kondisiJalan(mine());
-  if (!F || F.kind !== 'kondisi') F = { kind: 'kondisi', d: { kondisi: run && ['loading', 'discharge', 'bunker'].includes(run.akt) ? 'Berlayar' : '', lokasi: lastLokasi() || env?.tempat || '', akm: {}, aks: { foto: [], tm: {} } } };
+  // Draf hanya dipakai bila aktivitas yang berjalan masih sama (isian selesai aktivitas lama milik aktivitas itu).
+  if (!F || F.kind !== 'kondisi') F = drafForm('kondisi', f => f.runId === (run?.id || '')) || { kind: 'kondisi', runId: run?.id || '', d: { kondisi: run && ['loading', 'discharge', 'bunker'].includes(run.akt) ? 'Berlayar' : '', lokasi: lastLokasi() || env?.tempat || '', akm: {}, aks: { foto: [], tm: {} } } };
   const d = F.d, opts = KONDISI.map(x => x[0]).filter(l => !run || K_AKT[l] !== run.akt);
   return {
     back: '#/home', title: run ? 'Ganti aktivitas kapal' : 'Catat aktivitas kapal', sub: kapal().nama, nav: false,
-    body: `${run ? `<div class="kd-run">${ic(AKT[run.akt].ic, 20)}<div><b>Sekarang: ${esc(aktNama(run))}</b><small>Sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${lamaJalan(run)}${run.data.mulai.lokasi ? ` ∙ ${esc(run.data.mulai.lokasi)}` : ''}</small></div></div>` : ''}
+    body: `${drafInfo()}${run ? `<div class="kd-run">${ic(AKT[run.akt].ic, 20)}<div><b>Sekarang: ${esc(aktNama(run))}</b><small>Sejak ${tgl(run.data.mulai.at)} ${hm(run.data.mulai.at)} ∙ ${lamaJalan(run)}${run.data.mulai.lokasi ? ` ∙ ${esc(run.data.mulai.lokasi)}` : ''}</small></div></div>` : ''}
 ${fld(run ? 'Berganti menjadi' : 'Aktivitas kapal sekarang', chips('d.kondisi', opts, d.kondisi), { req: 1, hint: run && ['loading', 'discharge', 'bunker'].includes(run.akt) ? `Setelah ${AKT[run.akt].nama} biasanya Berlayar. Ganti bila berbeda.` : '' })}
 ${kondisiForm(d, 'd')}
 ${fi('Lokasi', 'd.lokasi', d.lokasi, { req: 1, list: 'dl-pel', ph: d.kondisi === 'Berlayar' ? 'Nama perairan atau posisi' : 'Pelabuhan / terminal / area labuh' })}${dl('dl-pel', PELABUHAN)}${gpsChip()}
@@ -1479,7 +1704,7 @@ async function simpanKondisi() {
   if (kd.err) return showErr([kd.err]);
   for (const r of kd.recs) await save(r);
   // Selesai Loading/Discharge/Bunkering dengan dokumen sounding "Sudah": langsung ke halaman Laporan sounding.
-  const n = d.kondisi, sdg = kd.recs.find(r => r.data.selesai?.sounding === 'Sudah'); F = null; LS.del('tundaCek');
+  const n = d.kondisi, sdg = kd.recs.find(r => r.data.selesai?.sounding === 'Sudah'); tutupForm(); LS.del('tundaCek');
   if (sdg) { bukaSounding(sdg, '#/home'); return done(`${n} dicatat. Silakan isi laporan sounding ${AKT[sdg.akt].nama}.`); }
   go('#/home'); done(`${n} dicatat. Laporan sedang dikirim…`);
 }
@@ -1524,11 +1749,11 @@ const whereAkt = r => ({ txt: `${aktNama(r)}, ${kapal().nama}${r.data.mulai.loka
 function vSelesai(id) {
   const r = R.find(x => x.id === id); if (!r || r.data.selesai) return vAktivitas();
   const A = AKT[r.akt], m = r.data.mulai;
-  if (!F || F.kind !== 'selesai' || F.id !== id) F = { kind: 'selesai', id, d: { foto: [], tm: {} } };
+  if (!F || F.kind !== 'selesai' || F.id !== id) F = drafForm('selesai', f => f.id === id) || { kind: 'selesai', id, d: { foto: [], tm: {} } };
   const d = F.d, lama = dur(Date.now() - new Date(m.at));
   return {
     back: '#/aktivitas', title: `Selesaikan ${A.nama}`, sub: `Berjalan ${lama}`,
-    body: `<div class="card"><span class="ri">${ic(A.ic)}</span><span class="rt"><b>${esc(aktNama(r))}</b><small>Mulai ${hm(m.at)}, ${tgl(m.at)} ∙ ${esc(m.lokasi)} ∙ oleh ${esc(m.petugasNama)}</small></span><span class="pill open">${lama}</span></div>
+    body: `${drafInfo()}<div class="card"><span class="ri">${ic(A.ic)}</span><span class="rt"><b>${esc(aktNama(r))}</b><small>Mulai ${hm(m.at)}, ${tgl(m.at)} ∙ ${esc(m.lokasi)} ∙ oleh ${esc(m.petugasNama)}</small></span><span class="pill open">${lama}</span></div>
 ${jamField('d', d, A.jamS || 'Jam selesai')}
 ${A.s.map(f => fspec(f, 'd', d)).join('')}
 ${fld('Foto saat selesai', photos('d.foto', d.foto, 3, `${A.nama} ∙ selesai`), { req: fotoSWajib(A) })}
@@ -1549,7 +1774,7 @@ async function simpanSelesai() {
   const x = { ...strip(d), ...j, petugasNama: namaP(me), gps: posisi() };
   if (x.kejadian === 'ya') { const w = whereAkt(r); x.tm = { ...x.tm, butir: 'Kejadian selama aktivitas', dimana: (x.tm.dimana || '').trim(), tempat: w.txt, pos: x.tm.pos || x.gps }; } else delete x.tm;
   const rec = { ...r, sync: 'antri', updatedAt: new Date().toISOString(), data: { ...r.data, selesai: x } };
-  await save(rec); F = null; go('#/aktivitas'); done();
+  await save(rec); tutupForm(); go('#/aktivitas'); done();
 }
 
 /* ---------- Tampilan: dokumen ---------- */
@@ -1584,8 +1809,9 @@ const recentAkt = types => mine().filter(r => r.type === 'aktivitas' && (!types 
 const aktOpt = r => [r.id, `${aktNama(r)} ∙ ${tgl(r.data.mulai.at)} ${hm(r.data.mulai.at)}${r.data.selesai ? '' : ' ∙ berjalan'}`];
 // Pilihan aktivitas terkait sounding (14 hari terakhir), plus aktivitas yang sudah terpilih (mis. dari pengingat sounding yang lebih lama).
 const aktSounding = id => { const l = recentAkt(['loading', 'discharge', 'bunker', 'sts']), r = id && !l.some(x => x.id === id) && mine().find(x => x.id === id && x.type === 'aktivitas'); return r ? [r, ...l] : l; };
+const soundingBaru = () => ({ kind: 'sounding', d: { akt: '', tahap: '', kl: '', saksi: [], rows: [{ n: '', v: '', s: '', foto: [] }], dok: [] } });
 function vSounding() {
-  if (!F || F.kind !== 'sounding') F = { kind: 'sounding', d: { akt: '', tahap: '', kl: '', saksi: [], rows: [{ n: '', v: '', s: '', foto: [] }], dok: [] } };
+  if (!F || F.kind !== 'sounding') F = drafForm('sounding') || soundingBaru();
   const d = F.d, prev = prevSoundings();
   const names = [...new Set(prev.flatMap(r => r.data.rows.map(x => x.n)))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
   const ref = d.tahap === 'Sesudah' && d.akt && d.akt !== '-' ? prev.find(r => r.data.akt === d.akt && r.data.tahap === 'Sebelum') : null;
@@ -1602,7 +1828,7 @@ ${photos(`d.rows.${i}.foto`, x.foto, 1, `Sounding ${x.n || 'titik ' + (i + 1)}`)
   }).join('');
   return {
     back: F.back || '#/dokumen', title: 'Laporan sounding', sub: kapal().nama,
-    body: `${fld('Aktivitas terkait', sel('d.akt', [...aktSounding(d.akt).map(aktOpt), ['-', 'Tidak terkait aktivitas']], d.akt, { re: 1 }), { for: idOf('d.akt') })}
+    body: `${drafInfo()}${fld('Aktivitas terkait', sel('d.akt', [...aktSounding(d.akt).map(aktOpt), ['-', 'Tidak terkait aktivitas']], d.akt, { re: 1 }), { for: idOf('d.akt') })}
 ${fld('Tahap', chips('d.tahap', ['Sebelum', 'Sesudah', 'Harian'], d.tahap), { req: 1 })}
 ${fi('Volume total (KL)', 'd.kl', d.kl ?? '', { req: ['Sebelum', 'Sesudah'].includes(d.tahap), type: 'number', ph: 'Total volume semua tangki', re: 1, hint: 'Wajib untuk tahap Sebelum dan Sesudah.' })}${klRef}
 ${fld('Disaksikan oleh', chips('d.saksi', ['Mualim I', 'Surveyor', 'Pihak Terminal'], d.saksi, true))}
@@ -1624,16 +1850,16 @@ async function simpanSounding() {
   if (e.length) return showErr(e);
   const a = R.find(r => r.id === d.akt), rec = base('sounding'), back = F.back || '#/dokumen';
   rec.data = { ...d, akt: a ? a.id : '', aktNama: a ? aktOpt(a)[1] : '' };
-  await save(rec); F = null; go(back); done();
+  await save(rec); tutupForm(); go(back); done();
   const run = kondisiJalan(mine());
   if (d.tahap === 'Sesudah' && run && ['loading', 'discharge'].includes(run.akt)) setTimeout(() => cekKondisi(`Sounding sesudah sudah diunggah. Bila ${AKT[run.akt].nama} sudah selesai, catat pergantiannya sekarang supaya durasinya tepat.`), 400);
 }
 function vLop() {
-  if (!F || F.kind !== 'lop') F = { kind: 'lop', d: { no: '', tgl: ymd(new Date()), akt: '', oleh: '', ke: '', perihal: '', ringkas: '', status: '', dok: [] } };
+  if (!F || F.kind !== 'lop') F = drafForm('lop') || { kind: 'lop', d: { no: '', tgl: ymd(new Date()), akt: '', oleh: '', ke: '', perihal: '', ringkas: '', status: '', dok: [] } };
   const d = F.d, pihak = ['Kapal', 'Terminal', 'Surveyor', 'Lainnya'];
   return {
     back: '#/dokumen', title: 'Letter of Protest', sub: kapal().nama,
-    body: `<div class="grid2">${fi('Nomor LOP', 'd.no', d.no, { req: 1 })}${fi('Tanggal', 'd.tgl', d.tgl, { req: 1, type: 'date' })}</div>
+    body: `${drafInfo()}<div class="grid2">${fi('Nomor LOP', 'd.no', d.no, { req: 1 })}${fi('Tanggal', 'd.tgl', d.tgl, { req: 1, type: 'date' })}</div>
 ${fld('Aktivitas terkait', sel('d.akt', [...recentAkt().map(aktOpt), ['-', 'Tidak terkait aktivitas']], d.akt), { req: 1, for: idOf('d.akt') })}
 ${fld('Diterbitkan oleh', chips('d.oleh', pihak, d.oleh), { req: 1 })}
 ${fld('Ditujukan ke', chips('d.ke', pihak, d.ke), { req: 1 })}
@@ -1651,17 +1877,17 @@ async function simpanLop() {
   if (e.length) return showErr(e);
   const a = R.find(r => r.id === d.akt), rec = base('lop');
   rec.data = { ...d, akt: a ? a.id : '', aktNama: a ? aktOpt(a)[1] : '' };
-  await save(rec); F = null; go('#/dokumen'); done('LOP tersimpan. Supervisor diberi tahu begitu terkirim.');
+  await save(rec); tutupForm(); go('#/dokumen'); done('LOP tersimpan. Supervisor diberi tahu begitu terkirim.');
 }
 
 // Dokumen lain: jenis bebas (diketik petugas), saran dari daftar umum + jenis yang pernah dipakai di kapal ini.
 const DOK_JENIS = ['Declaration of Security (DoS)', 'Crew List', 'Notice of Readiness (NOR)', 'Statement of Facts (SOF)', 'Bill of Lading', 'Cargo Manifest', 'Ullage Report', 'Time Sheet', 'Port Clearance', 'Berita Acara', 'Surat Pernyataan'];
 function vDokLain() {
-  if (!F || F.kind !== 'doklain') F = { kind: 'doklain', d: { jenis: '', no: '', tgl: ymd(new Date()), akt: '', ket: '', dok: [] } };
+  if (!F || F.kind !== 'doklain') F = drafForm('doklain') || { kind: 'doklain', d: { jenis: '', no: '', tgl: ymd(new Date()), akt: '', ket: '', dok: [] } };
   const d = F.d, pernah = mine().filter(r => r.type === 'dokumen').map(r => r.data.jenis);
   return {
     back: '#/dokumen', title: 'Dokumen lain', sub: kapal().nama,
-    body: `${fi('Jenis dokumen', 'd.jenis', d.jenis, { req: 1, list: 'dl-jenis', ph: 'Ketik atau pilih, mis. Crew List', hint: 'Boleh jenis apa saja. Jenis yang pernah dipakai akan muncul sebagai saran.' })}${dl('dl-jenis', [...new Set([...pernah, ...DOK_JENIS])])}
+    body: `${drafInfo()}${fi('Jenis dokumen', 'd.jenis', d.jenis, { req: 1, list: 'dl-jenis', ph: 'Ketik atau pilih, mis. Crew List', hint: 'Boleh jenis apa saja. Jenis yang pernah dipakai akan muncul sebagai saran.' })}${dl('dl-jenis', [...new Set([...pernah, ...DOK_JENIS])])}
 <div class="grid2">${fi('Nomor dokumen', 'd.no', d.no, { ph: 'Opsional' })}${fi('Tanggal dokumen', 'd.tgl', d.tgl, { req: 1, type: 'date' })}</div>
 ${fld('Aktivitas terkait', sel('d.akt', [...recentAkt().map(aktOpt), ['-', 'Tidak terkait aktivitas']], d.akt), { for: idOf('d.akt') })}
 ${fld('Keterangan', ta('d.ket', d.ket, 'Opsional: ringkasan isi atau catatan'), { for: idOf('d.ket') })}
@@ -1675,7 +1901,7 @@ async function simpanDok() {
   if (e.length) return showErr(e);
   const a = R.find(r => r.id === d.akt), rec = base('dokumen');
   rec.data = { ...d, jenis: d.jenis.trim(), akt: a ? a.id : '', aktNama: a ? aktOpt(a)[1] : '' };
-  await save(rec); F = null; go('#/dokumen'); done();
+  await save(rec); tutupForm(); go('#/dokumen'); done();
 }
 
 /* ---------- Tampilan: riwayat & detail ---------- */
@@ -1712,7 +1938,7 @@ function riwayatBody(c) {
   // Laporan Voyage: daftar voyage kapal ini (terbaru di atas), masing-masing dengan ikon PDF. Bisa diunduh kapan saja.
   const voy = daftarVoyage(c.k.id).reverse();
   const voyHtml = voy.length ? `<section class="rw-voy"><h2 class="sec" style="margin-top:4px">Laporan Voyage</h2><div class="list">${voy.map(v => `<div class="row"><span class="ri">${ic('unberth', 20)}</span><span class="rt"><b>${esc(namaVoy(v))}</b><small>${tgl(v.mulai)} – ${v.akhir == null ? 'sekarang ∙ berjalan' : tgl(v.akhir)} ∙ ${v.pats.length} patroli</small></span><button type="button" class="rw-pdf" data-act="lvPdf" data-k="${esc(c.k.id)}" data-v="${esc(v.key)}" aria-label="Unduh Laporan Voyage, ${esc(namaVoy(v))} (PDF)" title="Unduh Laporan Voyage (PDF)">${ic('pdf', 26)}</button></div>`).join('')}</div></section>` : '';
-  return `<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>${voyHtml}`
+  return `${c.ro ? '' : gagalBanner(true)}<p class="rw-sum">${days.length} hari ∙ sejak ${tglPanjang(fromYmd(first))} ∙ ${shown} laporan${c.ro && CLOUD ? ' ∙ data 7 hari terakhir' : ''}</p>${voyHtml}`
     + days.map((day, i) => {
       const rs = byDay[day] || [], d = fromYmd(day);
       // Laporan Harian (PDF) hari itu: ikon di kanan judul tanggal. Muncul setelah Shift 2 hari itu selesai (satu dokumen
@@ -1763,8 +1989,10 @@ function detailBody(r, ro = false) {
     const d = r.data;
     b = `<dl class="kv"><dt>Nomor</dt><dd>${esc(d.no)}</dd><dt>Tanggal</dt><dd>${tgl(fromYmd(d.tgl))}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}<dt>Dari → ke</dt><dd>${esc(d.oleh)} → ${esc(d.ke)}</dd><dt>Perihal</dt><dd>${esc(d.perihal)}</dd>${d.status ? `<dt>Status</dt><dd>${esc(d.status)}</dd>` : ''}</dl><p style="margin:0 0 16px">${esc(d.ringkas)}</p>${gallery(d.dok)}`;
   }
-  const meta = `<dl class="kv"><dt>Dibuat oleh</dt><dd>${esc(r.petugasNama)}</dd><dt>Waktu</dt><dd>${tglPanjang(r.createdAt)} ∙ ${hm(r.createdAt)} ${tz()}</dd><dt>Posisi</dt><dd>${r.gps ? `${posTxt(r.gps)}<br>${mapLink(mapsUrl(r.gps), 'Lihat di Google Maps')}` : 'Tidak tersedia'}</dd><dt>Status kirim</dt><dd>${r.sync === 'terkirim' ? `Terkirim ${hm(r.serverAt)}` : 'Menunggu sinyal'}</dd></dl>`;
-  return b + meta;
+  const meta = `<dl class="kv"><dt>Dibuat oleh</dt><dd>${esc(r.petugasNama)}</dd><dt>Waktu</dt><dd>${tglPanjang(r.createdAt)} ∙ ${hm(r.createdAt)} ${tz()}</dd><dt>Posisi</dt><dd>${r.gps ? `${posTxt(r.gps)}<br>${mapLink(mapsUrl(r.gps), 'Lihat di Google Maps')}` : 'Tidak tersedia'}</dd><dt>Status kirim</dt><dd>${r.sync === 'terkirim' ? `Terkirim ${hm(r.serverAt)}` : r.sync === 'gagal' ? `<span class="pill bad">Gagal terkirim</span>` : 'Menunggu sinyal'}</dd></dl>`;
+  // Ditolak server: alasan dan tombol Kirim ulang (hanya di HP petugas).
+  const gagal = r.sync === 'gagal' && !ro ? `<div class="callout bad" role="alert"><b>Laporan ini gagal terkirim</b><p style="margin:6px 0 4px">${esc(r.gagal?.pesan || 'Server menolak laporan ini.')}</p><small style="display:block;margin-bottom:10px">${r.gagal?.at ? `Ditolak ${tgl(r.gagal.at)} ${hm(r.gagal.at)} ∙ ` : ''}laporan tetap tersimpan di HP ini.</small><button type="button" class="btn sm putus-b" data-act="kirimUlang" data-id="${esc(r.id)}">Kirim ulang</button></div>` : '';
+  return gagal + b + meta;
 }
 
 /* ---------- Tampilan: dashboard supervisor ---------- */
@@ -1829,7 +2057,7 @@ function draftKapal(day) {
   // Mode server: dari tabel patroli_berjalan (dikirim HP petugas saat mengisi).
   if (CLOUD) { BERJALAN.filter(b => b.tanggal === day).forEach(b => { (out[b.kapal_id] ||= {})[b.shift] = b.status; }); return out; }
   PETUGAS.forEach(p => {
-    const d = LS.get('draft.' + p.id), st = d?.tanggal === day ? statusDraf(d) : null;
+    const d = drafGet('draft.' + p.id), st = d?.tanggal === day ? statusDraf(d) : null;
     if (st) (out[d.kapal] ||= {})[d.key] = st;
   });
   return out;
@@ -2137,7 +2365,7 @@ function unduhCsv() {
   const sel = v => { const s = String(v ?? ''); return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lokasiOf = r => (r.type === 'rutin' ? r.data.header?.lokasi : r.type === 'aktivitas' ? r.data.mulai?.lokasi : '') || '';
   const rows = [['Tanggal', 'Kapal', 'Jenis', 'Laporan', 'Petugas', 'Waktu dibuat', 'Temuan', 'Terlambat', 'Lokasi', 'Status kirim']];
-  g.forEach(x => x.ships.forEach(s => s.reps.forEach(r => rows.push([x.day, s.k.nama, (JENIS_LAP.find(j => j[0] === r.type) || [, r.type])[1], titleOf(r), r.petugasNama, `${ymd(new Date(r.createdAt))} ${hm(r.createdAt).replace('.', ':')}`, temuanOf(r), r.type === 'rutin' && r.data.terlambat ? 'Ya' : '', lokasiOf(r), r.sync === 'terkirim' ? 'Terkirim' : 'Antre']))));
+  g.forEach(x => x.ships.forEach(s => s.reps.forEach(r => rows.push([x.day, s.k.nama, (JENIS_LAP.find(j => j[0] === r.type) || [, r.type])[1], titleOf(r), r.petugasNama, `${ymd(new Date(r.createdAt))} ${hm(r.createdAt).replace('.', ':')}`, temuanOf(r), r.type === 'rutin' && r.data.terlambat ? 'Ya' : '', lokasiOf(r), r.sync === 'terkirim' ? 'Terkirim' : r.sync === 'gagal' ? 'Gagal' : 'Antre']))));
   // Pemisah titik koma + BOM supaya langsung terbaca rapi di Excel berbahasa Indonesia.
   const blob = new Blob(['\ufeff' + rows.map(r => r.map(sel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `laporan-smartpatrol_${f.dari}_${f.sampai}.csv`;
@@ -3687,7 +3915,7 @@ const ACT = {
     const p = asMe(PETUGAS.find(x => x.id === pickId)); if (!p) return;
     if (!p.kapal) return toast('Petugas ini off duty bulan ini.');
     if (!(CLOUD ? await cekNrpServer(p) : cekNrp(p))) { $('#assign').innerHTML = assignBox(); return $('#nrp')?.focus(); }
-    me = p; sesiPutus = false; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; go('#/home'); toast(`Selamat bertugas, ${namaP(me)}. Kapal: ${kapal().nama}`); setTimeout(() => cekKondisi(), 2500);
+    me = p; sesiPutus = false; if (CLOUD) tarikLaporan(sbP, 3).then(n => { if (n) render(); }).catch(() => {}); LS.set('petugas', me.id); LS.set('lastPetugas', me.id); F = null; mintaPersist(); go('#/home'); toast(`Selamat bertugas, ${namaP(me)}. Kapal: ${kapal().nama}`); setTimeout(() => cekKondisi(), 2500);
   },
   toggleOpts: () => { const wasOpen = $('#combo').hasAttribute('data-open'); $('#q').focus(); openOpts(!wasOpen); },
   ganti: () => {
@@ -3710,7 +3938,7 @@ const ACT = {
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
-  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); R = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
+  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); hapusSemuaDraf(); R = []; LS.del('closed'); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
   // Simpan bagian patroli: isian tetap divalidasi; kalau lengkap, simpan ke draf lalu kembali ke beranda.
   simpanBagian: async () => {
     if (new Date() >= slotInfo(F.key, F.tanggal).end) { toast('Waktu shift sudah habis. Laporan tidak bisa disimpan.'); F = null; return go('#/home'); }
@@ -3753,10 +3981,15 @@ const ACT = {
     pgSheet(`<div class="sheet-h"><b>${esc(namaP(p))}</b><small>${esc(p.nip || '')} ∙ ${cur ? `sekarang di ${esc(shipName(cur))}` : 'off duty'}</small></div><div class="pg-pick">${KAPAL.map(k => `<button type="button" class="mi" data-act="pgSet" data-p="${p.id}" data-k="${k.id}"${k.id === cur ? ' aria-current="true" disabled' : ''}>${ic('anchor')}<span>${esc(k.nama)} <small class="muted">${(map[k.id] || []).length} petugas</small></span></button>`).join('')}</div>${cur ? `<button type="button" class="mi danger" data-act="pgSet" data-p="${p.id}" data-k="">${ic('x')}Jadikan off duty</button>` : ''}`);
   },
   goto: el => { const sv = el.closest('svg')?.dataset || {}; if (sv.k) return go(sv.t ? `#/lihat/${sv.k}/${sv.t}/${el.dataset.s}` : `#/rutin/${sv.k}/${el.dataset.s}`); F.err = null; F.step = +el.dataset.s; saveDraft(); render(); scrollTo(0, 0); },
-  editJam: el => { const d = getP(F, el.dataset.p), n = new Date(); d.jamEdit = true; d.jamManual = `${pad(n.getHours())}:${pad(n.getMinutes())}`; render(); $(`#${idOf(el.dataset.p + '.jamAlasan')}`)?.focus(); },
-  addRow: () => { F.d.rows.push({ n: '', v: '', s: '', foto: [] }); render(); $(`#${idOf(`d.rows.${F.d.rows.length - 1}.n`)}`)?.focus(); },
-  rmRow: el => { F.d.rows.splice(+el.dataset.i, 1); render(); },
-  copyRows: () => { const p = prevSoundings()[0]; F.d.rows = p.data.rows.map(x => ({ n: x.n, v: '', s: '', foto: [] })); render(); toast(`${F.d.rows.length} titik disalin. Tinggal isi nilainya.`); },
+  editJam: el => { const d = getP(F, el.dataset.p), n = new Date(); d.jamEdit = true; d.jamManual = `${pad(n.getHours())}:${pad(n.getMinutes())}`; saveDraft(); render(); $(`#${idOf(el.dataset.p + '.jamAlasan')}`)?.focus(); },
+  addRow: () => { F.d.rows.push({ n: '', v: '', s: '', foto: [] }); saveDraft(); render(); $(`#${idOf(`d.rows.${F.d.rows.length - 1}.n`)}`)?.focus(); },
+  rmRow: el => { F.d.rows.splice(+el.dataset.i, 1); saveDraft(); render(); },
+  copyRows: () => { const p = prevSoundings()[0]; F.d.rows = p.data.rows.map(x => ({ n: x.n, v: '', s: '', foto: [] })); saveDraft(); render(); toast(`${F.d.rows.length} titik disalin. Tinggal isi nilainya.`); },
+  kirimUlang: el => { const rs = gagalList().filter(r => !el.dataset.id || r.id === el.dataset.id); if (rs.length) kirimUlang(rs); },
+  buangDraf: () => {
+    if (!F || !FORM_DRAF.includes(F.kind) || !confirm('Buang isian formulir ini? Isian dan foto yang belum disimpan akan dihapus dari HP.')) return;
+    tutupForm(); render(); scrollTo(0, 0); toast('Draf dibuang');
+  },
   view: el => { const v = $('#viewer'); v.querySelector('img').src = el.querySelector('img').src; v.showModal(); },
   closeViewer: () => $('#viewer').close(),
   closeF: el => { const c = LS.get('closed', []); c.push(el.dataset.id); LS.set('closed', c); render(); toast('Temuan ditandai selesai ditindaklanjuti'); },
@@ -3910,7 +4143,7 @@ document.addEventListener('change', e => {
 $('#cam').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f || !pending || !F) return;
   toast('Memproses foto…');
-  try { const arr = getP(F, pending.p) || []; if (arr.length < pending.max) arr.push(await stamp(f, pending.label, true)); setP(F, pending.p, arr); changed(); toast('Foto ditambahkan'); }
+  try { const arr = getP(F, pending.p) || []; if (arr.length < pending.max) arr.push(await stamp(f, pending.label, true)); setP(F, pending.p, arr); changed(); toast('Foto ditambahkan'); cekRuang(); }
   catch { toast('Foto tidak bisa dibaca. Coba ambil ulang.'); }
 });
 $('#docin').addEventListener('change', async e => {
@@ -3923,7 +4156,7 @@ $('#docin').addEventListener('change', async e => {
       else arr.push({ ...(await stamp(f, '', false)), name: f.name });
     } catch { toast(`Berkas ${f.name} tidak bisa dibaca`); }
   }
-  setP(F, pending.p, arr); changed();
+  setP(F, pending.p, arr); changed(); cekRuang();
 });
 $('#xlsin').addEventListener('change', e => imporFile(e.target.files[0]));
 $('#menu').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
@@ -3932,8 +4165,13 @@ window.addEventListener('hashchange', () => { if ($('#menu').open) $('#menu').cl
 window.addEventListener('online', () => { updSync(); sync(); if (CLOUD) segarkan(); });
 window.addEventListener('offline', updSync);
 // Segarkan jam/status tiap menit; halaman password tidak ikut (agar ketikan tidak terhapus).
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; setTimeout(() => cekKondisi(), 600); if (CLOUD && me) cekSesi().catch(() => {}); });
-setInterval(() => { cekKondisi(); const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (['dashboard', 'armada'].includes(r) && supOk()) || (r === 'laporan' && supOk() && bolehRender())) render(); }, 60000);
+// Aplikasi ke latar belakang (kamera dibuka, pindah aplikasi, layar mati): draf langsung ditulis, karena HP bisa menutup
+// aplikasi di latar belakang tanpa pemberitahuan.
+const tulisDrafSekarang = () => { if (dtimer) saveDraft(); tulisAntreDraf(); };
+window.addEventListener('pagehide', tulisDrafSekarang);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return tulisDrafSekarang(); setTimeout(() => cekKondisi(), 600); if (CLOUD && me) cekSesi().catch(() => {}); });
+// Antrean yang belum terkirim dicoba lagi tiap menit (sync berhenti sendiri bila tanpa sinyal atau antrean kosong).
+setInterval(() => { cekKondisi(); if (me) sync(); const r = route().r; if ((me && ['home', 'aktivitas', ''].includes(r)) || (['dashboard', 'armada'].includes(r) && supOk()) || (r === 'laporan' && supOk() && bolehRender())) render(); }, 60000);
 setInterval(locate, 180000);
 // Mode server: ambil data terbaru (supervisor tiap menit, HP petugas tiap 5 menit) dan kirim yang tertunda.
 // Halaman berisi formulir tidak dirender ulang supaya isian tidak hilang.
@@ -3946,12 +4184,13 @@ async function segarkan() {
     if (supOk()) { await dorongAwan(); await tarikMaster(); await tarikLaporan(sbS, 7); }
     else { await tarikMaster(); if (me) await tarikLaporan(sbP, 3); }
     if (me) await cekSesi();
-    awanErr = ''; sync(); if (bolehRender()) render();
+    awanErr = ''; if (bolehRender()) render();
   } catch (e) {
     console.warn('Gagal mengambil data server', e);
     awanErr = /anonymous/i.test(e?.message || '') ? 'Login petugas belum diaktifkan di server (anonymous sign-in). Hubungi admin.' : pesanAwan(e, 'Data dari server belum termuat');
     if (!PETUGAS.length && bolehRender()) render();
   }
+  sync(); // antrean tetap dicoba walau data server gagal diambil
 }
 if (CLOUD) setInterval(() => { segarKe++; if (supOk() || segarKe % 5 === 0) segarkan(); }, 60000);
 
@@ -3964,8 +4203,8 @@ const batas = (p, ms) => Promise.race([Promise.resolve(p), new Promise(res => se
   me = asMe(PETUGAS.find(p => p.id === LS.get('petugas'))); if (me && !me.kapal) me = null; // off duty bulan ini
   if (document.documentElement.dataset.theme === 'dark') $('meta[name=theme-color]').content = '#0a1630';
   if (!me) { const last = PETUGAS.find(p => p.id === LS.get('lastPetugas')); if (last) { pickId = last.id; Q = namaP(last); } }
-  // Laporan di HP dan sesi supervisor dibaca bersamaan, masing-masing paling lama 4 detik.
-  const pLaporan = allR(), pSesi = CLOUD ? sbS.auth.getSession() : null;
+  // Laporan di HP, draf formulir, dan sesi supervisor dibaca bersamaan, masing-masing paling lama 4 detik.
+  const pLaporan = allR(), pDraf = muatDraf(), pSesi = CLOUD ? sbS.auth.getSession() : null;
   const terima = (lap, lambat) => {
     const ada = new Set(lap.map(r => r.id)); R = [...lap, ...R.filter(r => !ada.has(r.id))];
     if (lambat) { sync(); if (bolehRender()) render(); }
@@ -3975,10 +4214,13 @@ const batas = (p, ms) => Promise.race([Promise.resolve(p), new Promise(res => se
     supAktif = true; cekSupervisor().then(ok => { if (ok === false) keluarSupervisor(); });
     if (lambat && SUP[route().r]) render();
   };
-  const [lap, ses] = await Promise.all([
+  const [lap, ses, drf] = await Promise.all([
     batas(pLaporan.catch(() => { toast('Penyimpanan HP tidak tersedia; laporan tidak akan tersimpan.'); return []; }), 4000),
     pSesi ? batas(pSesi.catch(() => ({ data: {} })), 4000) : null,
+    batas(pDraf.catch(e => { console.warn('Draf belum terbaca', e); }), 4000),
   ]);
+  // Draf yang terbaca terlambat tetap dipakai (tidak menimpa isian yang dibuat sejak aplikasi dibuka).
+  if (drf === LEWAT) { console.warn('Draf belum terbaca setelah 4 detik'); pDraf.then(() => { if (bolehRender()) render(); }, () => {}); }
   if (lap === LEWAT) {
     console.warn('IndexedDB belum menjawab setelah 4 detik');
     toast('Penyimpanan HP lambat merespons. Kalau laporan lama tidak muncul, tutup Safari/Chrome lalu buka lagi.');
@@ -3988,6 +4230,7 @@ const batas = (p, ms) => Promise.race([Promise.resolve(p), new Promise(res => se
   else if (ses) sesi(ses, false);
   if (!location.hash) history.replaceState(null, '', me ? '#/home' : '#/pilih');
   render(); locate(); sync(); setTimeout(() => cekKondisi(), 1500);
+  if (me) { mintaPersist(); cekRuang(); }
   if (CLOUD) segarkan();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })().catch(e => { console.error('Gagal memulai aplikasi', e); window.SP_BOOT_FAIL?.(e); });

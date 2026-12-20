@@ -65,6 +65,10 @@ body.wide #app{max-width:none}
 .putus-t b{font:800 19px/1.15 var(--head);color:var(--bad)}
 .putus-t small{font-size:14px;line-height:1.35}
 .btn.putus-b{background:var(--bad);color:#fff;border-color:var(--bad)}
+/* Laporan ditolak server: penanda di header, banner di Riwayat */
+.sync-gagal{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 10px;border-radius:8px;background:#ff6a45;color:#fff;font:700 14px/1 var(--font);white-space:nowrap;text-decoration:none}
+.putus.rw-gagal{margin:4px 0 8px}
+.putus.rw-gagal+.list{margin-bottom:20px}
 @media(max-width:480px){.putus>.btn{width:100%}}
 @media(max-width:420px){.sync .quiet{display:none}}
 
@@ -270,6 +274,11 @@ main>.mini:first-child{margin-top:-16px}
 .callout.bad{background:var(--badsoft);color:var(--bad);border:1.5px solid var(--bad)}
 .callout.warn{background:var(--warn);color:#fff;font-weight:600}
 .callout ul{margin:6px 0 0;padding-left:20px}
+/* Draf formulir: isian tersimpan otomatis di HP, dengan tombol Buang draf */
+.draf-i{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:2px 4px 2px 12px;border-radius:var(--r);background:var(--surface2);color:var(--muted);font-size:14px}
+.draf-i .ic{flex:none;color:var(--ok)}
+.draf-i span{flex:1;min-width:0}
+.draf-i .link{flex:none;font-size:14px}
 /* Daftar periksa ISPS + temuan 5W 1H */
 .isps{display:flex;align-items:center;gap:6px;margin:0 0 4px;font-size:13.5px;font-weight:600;color:var(--muted)}
 .item.no>span{color:var(--bad);font-weight:700}

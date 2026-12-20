@@ -1,8 +1,9 @@
 // Network-first dengan batas waktu: ambil versi terbaru saat sinyal bagus; kalau jaringan tidak menjawab dalam 3 detik
 // (sinyal lemah di laut) pakai salinan cache supaya aplikasi tetap terbuka. Respons jaringan yang datang belakangan tetap disimpan.
 // Hanya berkas aplikasi sendiri (dan font) yang disimpan; respons Supabase (data, foto, sesi) tidak pernah di-cache.
-const C = 'sp-opr-v37';
-const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+// Pustaka PDF dan logo PDF ikut disimpan saat pemasangan, supaya Laporan Harian tetap bisa dibuat tanpa sinyal setelah update.
+const C = 'sp-opr-v38';
+const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'config.js', 'vendor/supabase.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'logo-ppn-putih.png', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 const TUNGGU = 3000;
 
