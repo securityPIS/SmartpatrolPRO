@@ -887,7 +887,7 @@ const fmtVal = v => (Array.isArray(v) ? v.join(', ') : v === 'ya' ? 'Ya' : v ===
 // det = awal tautan detail laporan: #/detail/ di HP petugas, #/armada/<kapal>/detail/ untuk supervisor.
 function itemRow(r, det = '#/detail/') {
   const t = temuanOf(r), late = r.type === 'rutin' && r.data.terlambat;
-  return `<a class="row" href="${det}${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${late ? '<span class="pill warn">Terlambat</span>' : ''}${r.data?.koreksi?.length ? '<span class="pill">Dikoreksi</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : ''}</span></a>`;
+  return `<a class="row" href="${det}${r.id}"><span class="ri">${ic(iconOf(r))}</span><span class="rt"><b>${esc(titleOf(r))}</b><small>${hm(r.createdAt)} ∙ ${esc(r.petugasNama)}</small></span><span class="pills">${t ? `<span class="pill bad">${t} temuan</span>` : ''}${korN(r) ? '<span class="pill warn">Dikoreksi</span>' : late ? '<span class="pill warn">Terlambat</span>' : ''}${r.sync === 'antri' ? `<span class="pill" title="Menunggu sinyal">${ic('up', 14)}Antre</span>` : ''}</span></a>`;
 }
 // Supervisor (c.ro): tanpa tombol Selesaikan; kartu membuka detail aktivitasnya.
 const runCard = (r, c) => {
@@ -962,6 +962,10 @@ ${CLOUD ? (PETUGAS.length ? '' : `<small class="note-s">${esc(awanErr || 'Daftar
 // Status bagian-bagian patroli dari draf yang tersimpan (fungsi validasi membaca F, jadi F dipinjam sebentar).
 const withF = (f, fn) => { const keep = F; F = f; try { return fn(); } finally { F = keep; } };
 let homeShift = null; // shift yang dipilih di beranda; kosong = shift yang sedang berjalan
+// Status laporan patroli terkirim: Dikoreksi (sudah dikoreksi petugas) menggantikan Selesai/Terlambat di semua tampilan dan PDF.
+const korN = r => r?.data?.koreksi?.length || 0;
+const stLapor = r => (korN(r) ? 'Dikoreksi' : r.data.terlambat ? 'Terlambat' : 'Selesai');
+const clsLapor = r => (korN(r) || r.data.terlambat ? 'warn' : 'ok');
 const sudahLapor = (key, tanggal, reps = mine()) => reps.find(r => r.type === 'rutin' && r.data.tanggal === tanggal && r.data.key === key);
 // ro = tampilan supervisor (hanya lihat): { det: awal tautan detail, jalan: status checkpoint patroli yang belum dikirim }.
 function patrolList(key, tanggal, rep, now, ro = null) {
@@ -972,7 +976,7 @@ function patrolList(key, tanggal, rep, now, ro = null) {
     const h = rep.data.header, det = `${ro?.det || '#/detail/'}${rep.id}`;
     return row(0, 'ok', ok, `${[h.kondisi, h.lokasi].filter(Boolean).map(esc).join(' ∙ ')}${h.seclevel ? ` ∙ Security Level ${esc(h.seclevel)}` : ''}`, det)
       + rep.data.titik.map((t, i) => { const n = temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0); return row(i + 1, n ? 'temuan' : 'aman', n ? warn : ok, n ? `${n} temuan` : 'Aman, semua butir sesuai', det, t.nama); }).join('')
-      + row(names.length - 1, 'ok', ok, `Terkirim ${hm(rep.createdAt)}${rep.data.terlambat ? ' ∙ terlambat' : ''}`, det);
+      + row(names.length - 1, 'ok', ok, `${korN(rep) ? 'Dikoreksi ∙ terkirim' : 'Terkirim'} ${hm(rep.createdAt)}${rep.data.terlambat && !korN(rep) ? ' ∙ terlambat' : ''}`, det);
   }
   const icon = s => (s && s <= NT() ? s : s ? ic('doc', 16) : ic('pin', 16));
   if (now < x.start) return names.map((_, s) => row(s, 'off', icon(s), `Dibuka pukul ${pad(x.start.getHours())}.00`)).join('');
@@ -1071,7 +1075,7 @@ function beranda(c) {
   const kunci = !ro && !k.mulaiJaga, bebas = (x, rep) => !rep && !tolShift(k, x) && !wajibLap(k, x) && (ro || kunci || now >= x.end);
   const slotCard = key => {
     const x = slotInfo(key, s.tanggal), rep = rutinOf(key); let st, cls;
-    if (rep) { st = `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ∙ ${hm(rep.createdAt)}`; cls = rep.data.terlambat ? 'warn' : 'ok'; }
+    if (rep) { st = `${stLapor(rep)} ∙ ${hm(rep.createdAt)}`; cls = clsLapor(rep); }
     else if (tolShift(k, x)) { st = 'Toleransi onboard'; cls = 'tol'; }
     else if (bebas(x, rep)) { st = 'Belum onboard'; cls = 'off'; }
     else if (now < x.start) { st = `Dibuka ${pad(x.start.getHours())}.00`; cls = ''; }
@@ -1833,7 +1837,7 @@ function riwayatBody(c) {
   const days = []; for (let d = fromYmd(today); ymd(d) >= first; d.setDate(d.getDate() - 1)) days.push(ymd(d));
   const shift = (day, key) => {
     const x = slotInfo(key, day), rep = list.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
-    const [cls, t] = rep ? [rep.data.terlambat ? 'warn' : 'ok', `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ${hm(rep.createdAt)}`]
+    const [cls, t] = rep ? [clsLapor(rep), `${stLapor(rep)} ${hm(rep.createdAt)}`]
       : tolShift(c.k, x) ? ['tol', 'Toleransi onboard']
       : !wajibLap(c.k, x) && (c.ro || now >= x.end) ? ['off', 'Belum onboard']
       : now < x.start ? ['', 'Belum dibuka'] : now < x.end ? ['open', 'Sedang berjalan'] : ['bad', 'Terlewat'];
@@ -1872,7 +1876,7 @@ function detailBody(r, ro = false) {
   if (r.type === 'rutin') {
     const h = r.data.header;
     b = `${ro ? '' : korTombol(r)}<div class="sum">${shipSVG(Object.fromEntries(r.data.titik.map(t => [t.key, t.status])))}</div>
-<dl class="kv"><dt>Shift</dt><dd>${SLOTS[r.data.key].label} ∙ ${tgl(fromYmd(r.data.tanggal))}${r.data.terlambat ? ' ∙ <span class="pill warn">Terlambat</span>' : ''}</dd><dt>Aktivitas kapal</dt><dd>${esc(h.kondisi) || '–'}</dd><dt>Lokasi</dt><dd>${esc(h.lokasi)}</dd>${h.seclevel ? `<dt>Security level</dt><dd>${secPill(h.seclevel)}</dd>` : ''}${voyKv(h)}<dt>Cuaca</dt><dd>${esc(h.cuaca)}${h.terang ? ` ∙ penerangan ${h.terang === 'ya' ? 'memadai' : 'kurang'}` : ''}</dd>${h.wx ? `<dt>Data cuaca</dt><dd>${esc(h.wx.cuaca)} ${esc(h.wx.suhu)}°C ∙ angin ${esc(h.wx.angin)} km/j dari ${esc(h.wx.arah)}${h.wx.gelombang != null ? ` ∙ gelombang ${esc(h.wx.gelombang)} m` : ''}<br><small class="muted">Open-Meteo, ${hm(h.wx.at)}</small></dd>` : ''}</dl>`
+<dl class="kv"><dt>Shift</dt><dd>${SLOTS[r.data.key].label} ∙ ${tgl(fromYmd(r.data.tanggal))}${korN(r) ? ' ∙ <span class="pill warn">Dikoreksi</span>' : r.data.terlambat ? ' ∙ <span class="pill warn">Terlambat</span>' : ''}</dd><dt>Aktivitas kapal</dt><dd>${esc(h.kondisi) || '–'}</dd><dt>Lokasi</dt><dd>${esc(h.lokasi)}</dd>${h.seclevel ? `<dt>Security level</dt><dd>${secPill(h.seclevel)}</dd>` : ''}${voyKv(h)}<dt>Cuaca</dt><dd>${esc(h.cuaca)}${h.terang ? ` ∙ penerangan ${h.terang === 'ya' ? 'memadai' : 'kurang'}` : ''}</dd>${h.wx ? `<dt>Data cuaca</dt><dd>${esc(h.wx.cuaca)} ${esc(h.wx.suhu)}°C ∙ angin ${esc(h.wx.angin)} km/j dari ${esc(h.wx.arah)}${h.wx.gelombang != null ? ` ∙ gelombang ${esc(h.wx.gelombang)} m` : ''}<br><small class="muted">Open-Meteo, ${hm(h.wx.at)}</small></dd>` : ''}</dl>`
       + r.data.titik.map(t => {
         const T = TITIK.find(x => x.key === t.key);
         const tms = temuanTitik(t), items = (t.butir || T?.items || []).filter(([k]) => t.items?.[k]);
@@ -1909,7 +1913,7 @@ function fleet() {
     const real = R.filter(r => r.kapalId === k.id), onb = sudahOnboard(k, now), demo = !real.length && !CLOUD && onb;
     const slot = key => {
       const si = slotInfo(key, day), rep = real.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
-      if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep };
+      if (rep) return { st: rep.data.terlambat ? 'late' : 'ok', at: rep.createdAt, rep, kor: korN(rep) > 0 };
       // Toleransi onboard: tidak wajib, tidak dihitung tidak lapor; checkpoint yang sedang diisi petugas tetap terlihat.
       if (tolShift(k, si)) { const jalan = now < si.end && drafts[k.id]?.[key]; return jalan ? { st: 'tol', jalan } : { st: 'tol' }; }
       if (!wajibShift(k, si)) return { st: 'off' }; // belum onboard pada shift ini: bukan tidak lapor
@@ -1977,7 +1981,7 @@ function findings(fl) {
   return out.filter(f => !closed.includes(f.id)).sort((a, b) => b.at.localeCompare(a.at));
 }
 const STC = { ok: 'ok', late: 'warn', miss: 'bad', open: 'open', wait: '', off: 'off', tol: 'tol' };
-const stLabel = c => ({ ok: `Lapor ${hm(c.at)}`, late: `Terlambat ${c.at ? hm(c.at) : ''}`, miss: 'Tidak lapor', open: 'Belum lapor', wait: 'Belum dibuka', off: 'Belum onboard', tol: 'Toleransi onboard' }[c.st]);
+const stLabel = c => (c.kor ? `Dikoreksi ${hm(c.at)}` : { ok: `Lapor ${hm(c.at)}`, late: `Terlambat ${c.at ? hm(c.at) : ''}`, miss: 'Tidak lapor', open: 'Belum lapor', wait: 'Belum dibuka', off: 'Belum onboard', tol: 'Toleransi onboard' }[c.st]);
 // Kartu kapal di dashboard. Di bawah gambar: aktivitas kapal sekarang (Berlayar, Labuh Jangkar, Loading, Discharge,
 // Bunkering) atau Belum onboard. Pojok kanan atas: jumlah checkpoint patroli shift berjalan yang sudah diperiksa (X/X).
 function fsKartu(x, key, si, now) {
@@ -2008,7 +2012,7 @@ function vDashboard() {
   const head = !nOn ? (tolN ? `Patroli ${si.label} tidak wajib: ${tolN} kapal Toleransi onboard` : 'Belum ada kapal yang onboard') : wait === nOn ? `Patroli ${si.label} dibuka pukul ${pad(si.start.getHours())}.00` : `${ok + late} dari ${nOn} kapal sudah lapor patroli ${si.label}`;
   const sev = x => { const st = x[s.key].st; return st === 'miss' ? 0 : fs.some(f => f.kid === x.k.id) ? 1 : st === 'late' ? 2 : st === 'open' ? 3 : st === 'ok' ? 4 : st === 'off' ? 6 : 5; }; // tol = 5
   const rows = [...fl].sort((a, b) => sev(a) - sev(b) || a.k.nama.localeCompare(b.k.nama));
-  const pillSt = x => `<span class="pill ${STC[x.st]}">${stLabel(x)}</span>`;
+  const pillSt = x => `<span class="pill ${x.kor ? 'warn' : STC[x.st]}">${stLabel(x)}</span>`;
   const none = '<span class="muted">–</span>';
   return {
     wide: true, nav: false, cls: 'dash', title: 'Dashboard supervisor', sub: `${tglPanjang(now)} ∙ diperbarui ${hm(now)}`,
@@ -2082,7 +2086,7 @@ const kapalLap = kid => KAPAL.find(k => k.id === kid) || { id: kid, nama: 'Kapal
 // Shift yang sedang berjalan saat kapal onboard: Toleransi onboard (tol; tidak wajib, tidak dihitung tidak lapor).
 function shiftLap(reps, day, key, now, k) {
   const x = slotInfo(key, day), rep = reps.find(r => r.type === 'rutin' && r.data.tanggal === day && r.data.key === key);
-  if (rep) return { cls: rep.data.terlambat ? 'warn' : 'ok', t: `${rep.data.terlambat ? 'Terlambat' : 'Selesai'} ${hm(rep.createdAt)}`, rep };
+  if (rep) return { cls: clsLapor(rep), t: `${stLapor(rep)} ${hm(rep.createdAt)}`, rep, kor: korN(rep) > 0 };
   if (k && tolShift(k, x)) return { cls: 'tol', t: 'Toleransi onboard', off: true, tol: true };
   if (k && !wajibLap(k, x)) return { cls: 'off', t: 'Belum onboard', off: true };
   if (now < x.start) return { cls: '', t: 'Belum dibuka' };
@@ -2468,7 +2472,7 @@ function teksWa(d) {
   const tol = d.patroli.filter(x => x.tol);
   return [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
     `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
-    '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}`),
+    '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}${korN(x.rep) ? ' (dikoreksi)' : ''}`),
     '', ...daftar('*Belum Selesai Patroli*', d.patroli.filter(x => !x.rep && !x.off), x => x.k.nama),
     '', `total temuan ${d.tem}`,
     '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off && !x.tol), x => x.k.nama),
@@ -2497,9 +2501,9 @@ async function pdfShift(d) {
   let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard sudah patroli${nTol ? ` · ${nTol} kapal toleransi onboard` : ''}${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
   autoTable(doc, { ...gaya, startY: y,
     head: [['No', 'Kapal', 'Status', 'Jam lapor', 'Petugas', 'Temuan']],
-    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), x.rep?.data.terlambat ? `${stWa(x)} (terlambat)` : stWa(x), x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
+    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), korN(x.rep) ? `${stWa(x)} (dikoreksi)` : x.rep?.data.terlambat ? `${stWa(x)} (terlambat)` : stWa(x), x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
     columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 42, fontStyle: 'bold' }, 3: { cellWidth: 20 }, 5: { cellWidth: 18, halign: 'center' } },
-    didParseCell: c => { if (c.section !== 'body') return; const x = d.patroli[c.row.index]; if (c.column.index === 2) c.cell.styles.textColor = x.off ? MUTED : !x.rep ? BAD : x.rep.data.terlambat ? WARN : OK; if (c.column.index === 5 && x.tem) { c.cell.styles.textColor = BAD; c.cell.styles.fontStyle = 'bold'; } },
+    didParseCell: c => { if (c.section !== 'body') return; const x = d.patroli[c.row.index]; if (c.column.index === 2) c.cell.styles.textColor = x.off ? MUTED : !x.rep ? BAD : x.rep.data.terlambat || korN(x.rep) ? WARN : OK; if (c.column.index === 5 && x.tem) { c.cell.styles.textColor = BAD; c.cell.styles.fontStyle = 'bold'; } },
   });
   y = doc.lastAutoTable.finalY + 9;
   const tms = d.patroli.flatMap(x => (x.rep?.data.titik || []).flatMap(t => temuanTitik(t).map(m => [pdfT(x.k.nama), pdfT(t.nama), pdfT([m.butir && !m.lama ? m.butir : '', m.apa || m.uraian].filter(Boolean).join('\n')), pdfT([m.siapa && `Who: ${m.siapa}`, m.bagaimana && `How: ${m.bagaimana}`, m.tindakan && `Tindakan: ${m.tindakan}`].filter(Boolean).join('\n') || '-')])));
@@ -2760,7 +2764,8 @@ function dataHarian(kid, tg) {
       const jam = [...(t.foto || []).map(f => f.at), ...temuanTitik(t).map(x => x.kapan && new Date(x.kapan).toISOString())].filter(Boolean).sort()[0] || r.createdAt;
       const tem = temuanTitik(t).length || t.status === 'temuan';
       ev.push({ at: jam, t: `Patroli ke ${t.nama} kondisi ${tem ? 'ada temuan' : t.status === 'aman' ? 'aman' : 'belum lengkap'}`, p: r.petugasNama, tem });
-    }); });
+    });
+    (r.data.koreksi || []).forEach(x => ev.push({ at: x.at, t: `Laporan patroli ${SLOTS[r.data.key]?.label || ''} dikoreksi (${x.ubah.join(', ')}): ${x.alasan}`, p: x.petugasNama })); });
   akt.forEach(r => {
     // Aktivitas kapal (Berlayar, Labuh Jangkar, Loading, Discharge, Bunkering) dinarasikan sebagai pengawasan petugas.
     const m = r.data.mulai, x = r.data.selesai, nm = K_URUT.includes(r.akt) ? `Pengawasan saat ${AKT[r.akt].nama.toLowerCase()}` : aktNama(r);
@@ -2776,7 +2781,7 @@ function dataHarian(kid, tg) {
   // Dokumentasi: jumlah foto dan daftar dokumen.
   const nFoto = rs => rs.reduce((n, r) => n + (r.type === 'rutin' ? (r.data.titik || []).reduce((m, t) => m + (t.foto?.length || 0), 0) : (r.data.mulai?.foto?.length || 0) + (r.data.selesai?.foto?.length || 0)), 0);
   const pat = semuaPat, dok = [];
-  if (pat.length) dok.push(`Checklist patroli: ${pat.length} laporan (${shift.filter(s => s.pats.length).map(s => `${s.label}${s.pats.length > 1 ? ` ${s.pats.length}x` : ''}`).join(', ')}), ${nFoto(pat)} foto titik patroli.`);
+  if (pat.length) dok.push(`Checklist patroli: ${pat.length} laporan (${shift.filter(s => s.pats.length).map(s => `${s.label}${s.pats.length > 1 ? ` ${s.pats.length}x` : ''}${s.pats.some(korN) ? ' dikoreksi' : ''}`).join(', ')}), ${nFoto(pat)} foto titik patroli.`);
   const fa = nFoto(akt.filter(r => di(r.data.mulai.at) || (r.data.selesai && di(r.data.selesai.at)))); if (fa) dok.push(`Foto aktivitas kapal: ${fa} foto.`);
   lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length || 0} berkas).`
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).` : `${r.data.jenis || 'Dokumen'}${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).`));
@@ -2839,7 +2844,7 @@ function kakiHarian(doc, bagian) {
 // PDF Laporan Harian yang sudah jadi disimpan di HP (IndexedDB terpisah dari laporan), kunci = kapal|tanggal.
 // Diklik lagi: PDF yang tersimpan langsung dipakai (tanpa sinyal pun bisa), kecuali isinya sudah berubah (lihat sidikHarian).
 // Laporan Harian hanya untuk hari yang sudah selesai (Shift 2 berakhir 06.00 esok harinya): ikon/tombolnya baru muncul saat itu.
-const LH_VERSI = 3; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
+const LH_VERSI = 4; // naikkan bila tampilan PDF berubah, supaya PDF lama dibuat ulang
 const PDF_SIMPAN = 40; // PDF terbanyak yang disimpan (Laporan Harian dan Voyage); yang paling lama dibuat dibuang
 let pdbp;
 const pdfDb = () => (pdbp ??= new Promise((res, rej) => {
@@ -2904,7 +2909,7 @@ const kapalHarian = tg => KAPAL.filter(k => ['pagi', 'malam'].some(key => onbShi
 // lebih awal) sampai voyage berikutnya dimulai; voyage terakhir masih berjalan. Bisa diunduh kapan saja.
 // FORMAT DOMKER di WhatsApp = Laporan Voyage semua kapal. Laporan Harian tetap ada (Riwayat dan halaman Laporan).
 const JUDUL_LV = ['LAPORAN VOYAGE KEGIATAN PENGAWALAN DAN PENGAWASAN', 'CARGO, BUNKER KAPAL SUB HOLDING DOWNSTREAM'];
-const LV_VERSI = 6; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
+const LV_VERSI = 7; // naikkan bila tampilan Laporan Voyage berubah, supaya PDF lama dibuat ulang
 const voyKey = v => String(v || '').trim().toUpperCase().replace(/\s+/g, ' ');
 // Voyage satu kapal dari laporan di HP, urut mulai: [{ key, label, pats, mulai (ms), akhir (ms; null = voyage terakhir) }].
 // Patroli tanpa nomor voyage (dikirim sebelum isian voyage ada, atau dari HP yang belum diperbarui) ikut voyage bernomor yang
@@ -3027,7 +3032,7 @@ function dataVoyage(kid, key, penyusun) {
     ['pagi', 'malam'].forEach(key2 => {
       // Semua laporan patroli shift itu (dua petugas bisa melapor untuk shift yang sama).
       const rs = pats.filter(y => y.data.tanggal === d && y.data.key === key2), x = slot.find(y => y.d === d && y.key === key2);
-      const satu = r => { const tt = r.data.titik || [], tm = tt.filter(temTitik); return `${r.petugasNama} (${tt.length} titik, ${tm.length ? `temuan di ${tm.map(t => t.nama).join(', ')}` : 'aman'})`; };
+      const satu = r => { const tt = r.data.titik || [], tm = tt.filter(temTitik); return `${r.petugasNama} (${tt.length} titik, ${tm.length ? `temuan di ${tm.map(t => t.nama).join(', ')}` : 'aman'}${korN(r) ? ', laporan dikoreksi' : ''})`; };
       if (rs.length) pt.push(`${SLOTS[key2].label} oleh ${rs.map(satu).join(' dan ')}`);
       else if (x) pt.push(`${SLOTS[key2].label} tidak dilaporkan`);
     });
