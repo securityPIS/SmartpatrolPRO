@@ -123,6 +123,15 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - **Supervisor**: kolom Aktivitas kapal di dashboard (lama, tanda melebihi batas atau belum dicek) dan jumlah "aktivitas perlu dicek"; tabel **Durasi aktivitas kapal** di halaman Laporan dan PDF (total & jumlah kali per kapal, rata-rata per kali); teks WhatsApp menyertakan jam dan durasi tiap aktivitas.
 - Menu **History** berisi aktivitas sekarang, total durasi tiap aktivitas 30 hari terakhir, dan timeline dengan durasinya, terbaru di atas. Supervisor melihat timeline yang sama di detail kapal.
 
+## Koreksi laporan patroli
+
+- Laporan patroli yang sudah dikirim bisa dikoreksi **petugas di kapal yang sama** sampai **24 jam** setelah dikirim: tombol **Koreksi laporan** di detail laporan (dan di layar "Sudah dilaporkan"). Lewat 24 jam tombolnya hilang dan halaman koreksi menulis "Batas koreksi 24 jam sudah lewat. Hubungi supervisor".
+- Yang bisa dikoreksi: Security level, Lokasi, Cuaca, Data voyage, dan isian tiap titik (daftar periksa, 5W 1H, jumlah kamera, catatan, foto tambahan). Yang tidak berubah: shift, jam kirim, status Terlambat, aktivitas kapal, dan **foto lama** (bertanda "Lama", tidak bisa dihapus; foto hanya bisa ditambah).
+- **Alasan koreksi wajib** (minimal 10 huruf) dan harus ada isian yang berubah. Tiap koreksi dicatat di laporan (`data.koreksi`): waktu, petugas, alasan, bagian yang diubah, dan isi sebelum dikoreksi (tanpa berkas foto).
+- Detail laporan menampilkan bagian **Dikoreksi N×** (terbaru di atas) dengan "Isi sebelum dikoreksi"; daftar laporan memberi pill **Dikoreksi**; kolom keterangan PDF Laporan menulis "Dikoreksi Nx, terakhir … oleh …: alasan". Laporan Harian dan Laporan Voyage memakai isi terbaru (PDF tersimpan dibuat ulang karena laporannya berubah).
+- Koreksi tidak bisa dibuka bila checkpoint atau butir daftar periksa sudah diubah supervisor sejak laporan dikirim (isian lama tidak cocok lagi).
+- Mode server: migrasi `20261220000000_koreksi_laporan.sql` membuat tabel `laporan_riwayat` (hanya terbaca supervisor) yang menyimpan isi lama **setiap kali** isi laporan berubah, termasuk perubahan lewat jalur selain aplikasi, dan menolak perubahan laporan patroli oleh petugas yang dikirim lebih dari 7 hari lalu (lebih longgar dari 24 jam supaya koreksi yang antre di HP tanpa sinyal tetap diterima). Aplikasi tetap berjalan sebelum migrasi ini diterapkan, tetapi tanpa salinan di server.
+
 ## Laporan dan offline
 
 - Laporan selalu disimpan dulu di HP (IndexedDB), lalu dikirim saat ada sinyal. Foto dan PDF diunggah ke bucket Storage `laporan`; di database hanya tersimpan path-nya.
