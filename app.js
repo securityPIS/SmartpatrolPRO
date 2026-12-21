@@ -2231,7 +2231,7 @@ ${lpSel('lpStatus', STATUS_LAP, f.status, 'Status')}
 <label class="lp-fl"><span>Cari</span><span class="pg-q">${ic('search', 18)}<input id="lpQ" type="search" placeholder="Petugas, kapal, atau judul" value="${esc(f.q)}" autocomplete="off"></span></label>
 </div></form>`)}
 <div class="pg-bar"><p><span><b>${reps.length}</b> laporan</span><span><b>${nP}</b> patroli</span><span><b>${nT}</b> temuan</span><span><b>${nL}</b> LoP</span><span><b>${g.length}</b> tanggal</span></p>
-<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="standar" title="Kirim laporan satu shift ke grup WhatsApp">${ic('chat', 18)} Laporan Standar</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="domker" title="Kirim Laporan Voyage semua kapal ke grup WhatsApp">${ic('chat', 18)} FORMAT DOMKER</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
+<div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="standar" title="Kirim laporan satu atau kedua shift ke grup WhatsApp">${ic('chat', 18)} Laporan Standar</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="domker" title="Kirim Laporan Voyage semua kapal ke grup WhatsApp">${ic('chat', 18)} FORMAT DOMKER</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
 ${arsip.err ? `<p class="callout bad lp-err" role="alert">${esc(arsip.err)} <button type="button" class="btn sm ghost" data-act="lpRetry">Coba lagi</button></p>` : arsip.muat && g.length ? `<p class="pg-note">${ic('refresh', 15)} Memuat laporan dari server…</p>` : ''}
 <div class="lp-body">${durasiTabel(f)}${isi}</div>
 ${CLOUD ? '' : '<p class="note">Prototipe: halaman ini hanya berisi laporan yang tersimpan di perangkat ini (tanpa data contoh dashboard).</p>'}`,
@@ -2412,7 +2412,7 @@ async function unduhPdf(btn) {
   } finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } else if (route().r === 'laporan' && bolehRender()) render(); }
 }
 
-/* ---------- Laporan satu shift ke grup WhatsApp (supervisor) ---------- */
+/* ---------- Laporan Standar (satu atau kedua shift) ke grup WhatsApp (supervisor) ---------- */
 // WhatsApp tidak bisa dikirimi pesan otomatis lewat link undangan grup. Alurnya:
 // - HP: menu Bagikan berisi PDF + teks; supervisor memilih WhatsApp lalu grupnya.
 // - Laptop (tidak bisa membagikan berkas): PDF terunduh, teks tersalin, grup WhatsApp dibuka; tinggal tempel teks dan lampirkan PDF.
@@ -2427,6 +2427,9 @@ async function simpanWaGrup(v) {
   LS.diam = true; try { LS.set('waGrup', v); } finally { LS.diam = false; }
 }
 const nomorShift = key => (key === 'pagi' ? 1 : 2);
+const KEYS_SHIFT = ['pagi', 'malam'];
+// Nomor shift yang dipilih untuk Laporan Standar, mis. "1", "2", atau "1 & 2".
+const nomorShifts = keys => keys.map(nomorShift).join(' & ');
 const tglWa = tg => { const d = fromYmd(tg); return `${pad(d.getDate())}-${d.toLocaleDateString('id-ID', { month: 'long' })}-${d.getFullYear()}`; };
 // Shift bawaan: shift yang sedang berjalan, kecuali baru dimulai < 2 jam (berarti laporan shift sebelumnya yang dikirim).
 function shiftBawaan(now = new Date()) {
@@ -2445,77 +2448,205 @@ function dataShift(tg, key) {
   const akt = R.filter(r => r.type === 'aktivitas' && AKT[r.akt] && KAPAL.some(k => k.id === r.kapalId) && r.data.mulai?.at
     && new Date(r.data.mulai.at) < si.end && (!r.data.selesai || new Date(r.data.selesai.at) > si.start))
     .sort((a, b) => a.data.mulai.at.localeCompare(b.data.mulai.at));
+  return { tg, key, si, patroli, akt };
+}
+// Laporan Standar untuk satu atau dua shift pada satu tanggal. Status tiap shift kapal (st): lapor (sudah patroli),
+// belum (wajib tapi belum patroli), tol (Toleransi onboard, belum ada laporan), off (belum onboard).
+// Kelompok kapal (grup) dari gabungan shift yang dipilih: ada shift belum = Belum Selesai Patroli; selain itu ada shift
+// Toleransi onboard = Toleransi onboard; ada laporan = Selesai Patroli Rutin; semua shift belum onboard = Belum onboard.
+function dataStandar(tg, keys) {
+  const shifts = keys.map(k => dataShift(tg, k));
+  const kapal = KAPAL.map((k, i) => {
+    const sh = shifts.map(s => { const x = s.patroli[i]; return { ...x, key: s.key, st: x.rep ? 'lapor' : x.tol ? 'tol' : x.off ? 'off' : 'belum' }; });
+    const ada = st => sh.some(x => x.st === st);
+    return { k, sh, grup: ada('belum') ? 'belum' : ada('tol') ? 'tol' : ada('lapor') ? 'selesai' : 'off', tem: sh.reduce((n, x) => n + x.tem, 0) };
+  });
+  const akt = [...new Map(shifts.flatMap(s => s.akt).map(r => [r.id, r])).values()].sort((a, b) => a.data.mulai.at.localeCompare(b.data.mulai.at));
   const grup = WA_AKT.map(a => ({ a, list: akt.filter(r => r.akt === a) })).filter(x => x.list.length || x.a === 'loading' || x.a === 'discharge');
-  return { tg, key, si, patroli, grup, tem: patroli.reduce((n, x) => n + x.tem, 0) };
+  return { tg, keys, shifts, kapal, grup, tem: kapal.reduce((n, x) => n + x.tem, 0) };
 }
-// Status patroli tiap kapal di PDF satu shift: Sudah patroli, Belum selesai Patroli, Belum onboard, atau Toleransi onboard.
-const stWa = x => (x.rep ? 'Sudah patroli' : x.tol ? `Toleransi onboard (${tolKet(x.k)})` : x.off ? 'Belum onboard' : 'Belum selesai Patroli');
-const JUDUL_WA = 'LAPORAN HARIAN PAM KAPAL OPERASIONAL';
-// Penerima laporan WhatsApp, ditulis di bawah judul.
-const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', 'Sr. Manager HSSE Shipping & Marine', 'Sr. Expert HSSE', 'Ast.Manager HSSE-Security', 'Pabanda Renkuat Sopsal'];
-// Teks WhatsApp: kapal dikelompokkan Selesai / Belum selesai / Belum onboard, masing-masing bernomor sendiri; total temuan
-// ditulis sebelum kelompok Belum onboard. Kelompok
-// Toleransi onboard (kapal onboard di tengah shift, tidak wajib lapor) hanya ditulis bila ada kapalnya.
+const grupStandar = (d, g) => d.kapal.filter(x => x.grup === g);
+// Penerima dan tembusan laporan WhatsApp, ditulis di awal pesan (bintang = tebal di WhatsApp).
+const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', '*Sr.Manager HSSE shipping & Marine PPN*'];
+const TEMBUSAN_WA = ['Ast.Manager Security Shipping Marine', 'Pabanda Renkuat Sopsal'];
+// Salam menurut jam teks dibuat: Pagi 03.00–10.59, Siang 11.00–17.59, Malam 18.00–02.59.
+const salamWa = (now = new Date()) => { const h = now.getHours(); return h >= 3 && h < 11 ? 'Pagi' : h >= 11 && h < 18 ? 'Siang' : 'Malam'; };
+// Status satu shift di teks WhatsApp, mis. "Shift 1 aman", "Shift 2 ada 2 temuan", "Shift 2 belum patroli".
+const stShiftWa = s => (s.st === 'lapor' ? `${s.tem ? `ada ${s.tem} temuan` : 'aman'}${korN(s.rep) ? ` (${stLapor(s.rep).toLowerCase()})` : ''}`
+  : s.st === 'belum' ? 'belum patroli' : s.st === 'tol' ? 'toleransi onboard' : 'belum onboard');
+const shiftWa = x => x.sh.map(s => `${SLOTS[s.key].label} ${stShiftWa(s)}`).join(', ');
+// Teks WhatsApp: pembuka (Kepada Yth, Tembusan, salam, kalimat izin melaporkan), lalu kapal dikelompokkan Selesai / Belum selesai /
+// Belum onboard, masing-masing bernomor sendiri, dengan status tiap shift yang dipilih. Kelompok kosong dan total temuan 0
+// ditulis "nihil". Total temuan ditulis sebelum kelompok Belum onboard. Kelompok Toleransi onboard hanya ditulis bila ada kapalnya.
 // Aktivitas kapal tidak ditulis di teks; rinciannya ada di PDF yang dikirim bersama teks.
-function teksWa(d) {
-  const daftar = (judul, xs, baris) => [judul, ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['-'])];
-  const tol = d.patroli.filter(x => x.tol);
-  return [`*${JUDUL_WA}*`, '', 'Kepada yth,', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
-    `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina Patra Niaga (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}, ${SLOTS[d.key].label} (${win(d.si)})`,
-    '', ...daftar('*Selesai Patroli Rutin*', d.patroli.filter(x => x.rep), x => `${x.k.nama} - ${x.tem ? `${x.tem} temuan` : 'aman'}${korN(x.rep) ? ` (${stLapor(x.rep).toLowerCase()})` : ''}`),
-    '', ...daftar('*Belum Selesai Patroli*', d.patroli.filter(x => !x.rep && !x.off), x => x.k.nama),
-    '', `total temuan ${d.tem}`,
-    '', ...daftar('*Belum onboard:*', d.patroli.filter(x => !x.rep && x.off && !x.tol), x => x.k.nama),
-    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)})`)] : [])].join('\n');
+function teksWa(d, now = new Date()) {
+  const daftar = (judul, xs, baris) => [judul, ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['nihil'])];
+  const tol = grupStandar(d, 'tol');
+  return ['Kepada Yth :', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '', 'Tembusan :', ...TEMBUSAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
+    `Selamat ${salamWa(now)}`,
+    `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina PATRA NIAGA (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}`,
+    '', ...daftar('*Selesai Patroli Rutin*', grupStandar(d, 'selesai'), x => `${x.k.nama} - ${shiftWa(x)}`),
+    '', ...daftar('*Belum Selesai Patroli*', grupStandar(d, 'belum'), x => `${x.k.nama} - ${shiftWa(x)}`),
+    '', `total temuan ${d.tem || 'nihil'}`,
+    '', ...daftar('*Belum onboard:*', grupStandar(d, 'off'), x => x.k.nama),
+    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)}) - ${shiftWa(x)}`)] : [])].join('\n');
 }
-// PDF satu shift (A4 tegak): patroli tiap kapal, rincian temuan, dan aktivitas selama shift.
-async function pdfShift(d) {
+// PDF Laporan Standar (A4 tegak): ringkasan patroli, tabel kapal per kelompok (status tiap shift, temuan, keterangan petugas
+// dan jam lapor), daftar kapal belum onboard, rincian temuan, dan aktivitas selama shift yang dipilih.
+async function pdfStandar(d) {
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), now = new Date();
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
-  const NAVY = [11, 31, 75], MUTED = [78, 92, 116], OK = [10, 127, 90], BAD = [232, 64, 28], WARN = [184, 90, 0];
-  const lbl = `${SLOTS[d.key].label} (${win(d.si)})`;
+  const NAVY = [11, 31, 75], INK = [10, 22, 48], MUTED = [78, 92, 116], LINE = [214, 220, 230], S2 = [242, 244, 248];
+  const OK = [10, 127, 90], OKS = [227, 243, 236], BAD = [232, 64, 28], BADS = [253, 236, 231], WARN = [184, 90, 0], WARNS = [251, 239, 224], TOL = [200, 150, 100];
+  const nK = d.keys.length, shLbl = d.keys.map(k => SLOTS[k].label).join(' & '), shWin = d.keys.map(k => `${SLOTS[k].label} ${win(slotInfo(k, d.tg))}`).join(' · ');
+  // Kop
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 34, 'F');
-  doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('SMARTPATROL OPR', M, 10);
-  // Logo putih di pojok kanan atas (sama dengan PDF Laporan). Halaman tegak lebih sempit: judul dikecilkan bila tidak muat di sebelah logo.
-  const lh = 11, lw = lh * LOGO_PDF.rasio, judul = JUDUL_WA;
+  doc.setTextColor(127, 178, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text(pdfT('LAPORAN STANDAR · SATGAS NATARU'), M, 10);
+  // Logo putih di pojok kanan atas. Judul dikecilkan bila tidak muat di sebelah logo.
+  const lh = 11, lw = lh * LOGO_PDF.rasio, judul = 'Pengamanan Kapal Operasional PT Pertamina Patra Niaga';
   if (logo) doc.addImage(logo, 'PNG', W - M - lw, 5, lw, lh, 'logo', LOGO_PDF.kompresi);
   let fs = 14.5; doc.setFontSize(fs);
-  while (logo && fs > 10 && doc.getTextWidth(judul) > W - 2 * M - lw - 5) doc.setFontSize(fs -= 0.5);
+  while (fs > 10 && doc.getTextWidth(judul) > W - 2 * M - (logo ? lw + 5 : 0)) doc.setFontSize(fs -= 0.5);
   doc.setTextColor(255, 255, 255); doc.text(judul, M, 18.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(200, 214, 240);
-  doc.text(pdfT(`${tglPanjang(fromYmd(d.tg))} · ${lbl}`), M, 26);
+  doc.text(pdfT(`${tglPanjang(fromYmd(d.tg))} · ${shLbl}`), M, 26);
   doc.setFontSize(8.5); doc.text(pdfT(`Dibuat ${tglPanjang(now)} ${hm(now)} ${tz()}`), W - M, 26, { align: 'right' });
-  const sel = d.patroli.filter(x => x.rep).length, nOn = d.patroli.filter(x => !x.off).length, nTol = d.patroli.filter(x => x.tol).length, nOff = d.patroli.length - nOn - nTol;
-  const sub = (y, t) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, y); return y + 2.5; };
-  const gaya = { theme: 'grid', margin: { left: M, right: M, top: 14, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: 1.8, valign: 'top', lineColor: [214, 220, 230], textColor: [10, 22, 48] }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
-  let y = sub(44, `Patroli Rutin · ${sel} dari ${nOn} kapal onboard sudah patroli${nTol ? ` · ${nTol} kapal toleransi onboard` : ''}${nOff ? ` · ${nOff} kapal belum onboard` : ''} · total temuan ${d.tem}`);
-  autoTable(doc, { ...gaya, startY: y,
-    head: [['No', 'Kapal', 'Status', 'Jam lapor', 'Petugas', 'Temuan']],
-    body: d.patroli.map((x, i) => [i + 1, pdfT(x.k.nama), korN(x.rep) ? (x.rep.data.terlambat ? 'Dikoreksi' : `${stWa(x)} - dikoreksi`) : x.rep?.data.terlambat ? `${stWa(x)} (terlambat)` : stWa(x), x.rep ? hm(x.rep.createdAt) : '-', x.rep ? pdfT(x.rep.petugasNama) : '-', x.tem || '-']),
-    columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 42, fontStyle: 'bold' }, 3: { cellWidth: 20 }, 5: { cellWidth: 18, halign: 'center' } },
-    didParseCell: c => { if (c.section !== 'body') return; const x = d.patroli[c.row.index]; if (c.column.index === 2) c.cell.styles.textColor = x.off ? MUTED : !x.rep ? BAD : x.rep.data.terlambat ? WARN : OK; if (c.column.index === 5 && x.tem) { c.cell.styles.textColor = BAD; c.cell.styles.fontStyle = 'bold'; } },
+
+  // Ringkasan Patroli Rutin: kotak judul + empat angka.
+  const nSel = grupStandar(d, 'selesai').length, nOn = nSel + grupStandar(d, 'belum').length, nTol = grupStandar(d, 'tol').length, off = grupStandar(d, 'off');
+  const bx = M, bw = W - 2 * M, by = 40, hh = 9, th = 21;
+  doc.setFillColor(...S2); doc.roundedRect(bx, by, bw, hh + 2, 2, 2, 'F'); doc.setFillColor(255, 255, 255); doc.rect(bx, by + hh, bw, 2, 'F');
+  doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(bx, by, bw, hh + th, 2, 2, 'S'); doc.line(bx, by + hh, bx + bw, by + hh);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...NAVY); doc.text('Patroli Rutin', bx + 4, by + 6);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(pdfT(`${shWin} · ${KAPAL.length} kapal dalam penugasan`), bx + bw - 4, by + 6, { align: 'right' });
+  const fr = [1.5, 1, 1, 1], tw = fr.map(f => (bw * f) / 4.5);
+  const tiles = [
+    { v: String(nSel), sub: `dari ${nOn}`, c: OK, l: 'kapal onboard sudah patroli', bar: 1 },
+    { v: String(nTol), c: nTol ? WARN : MUTED, l: 'kapal toleransi onboard' },
+    { v: String(off.length), c: INK, l: 'kapal belum onboard' },
+    { v: d.tem ? String(d.tem) : 'Nihil', c: d.tem ? BAD : MUTED, l: 'total temuan' },
+  ];
+  let tx = bx;
+  tiles.forEach((t, i) => {
+    if (i) doc.line(tx, by + hh, tx, by + hh + th);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.setTextColor(...t.c); doc.text(t.v, tx + 4, by + hh + 9);
+    if (t.sub) { const vw = doc.getTextWidth(t.v); doc.setFontSize(10); doc.setTextColor(...MUTED); doc.text(t.sub, tx + 5.5 + vw, by + hh + 9); }
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(t.l, tx + 4, by + hh + 14);
+    if (t.bar) {
+      const bw2 = tw[i] - 8, p = nOn ? nSel / nOn : 0;
+      doc.setFillColor(...(nOn ? WARNS : LINE)); doc.roundedRect(tx + 4, by + hh + 16.5, bw2, 1.6, 0.8, 0.8, 'F');
+      if (p) { doc.setFillColor(...OK); doc.roundedRect(tx + 4, by + hh + 16.5, bw2 * p, 1.6, 0.8, 0.8, 'F'); }
+    }
+    tx += tw[i];
   });
-  y = doc.lastAutoTable.finalY + 9;
-  const tms = d.patroli.flatMap(x => (x.rep?.data.titik || []).flatMap(t => temuanTitik(t).map(m => [pdfT(x.k.nama), pdfT(t.nama), pdfT([m.butir && !m.lama ? m.butir : '', m.apa || m.uraian].filter(Boolean).join('\n')), pdfT([m.siapa && `Who: ${m.siapa}`, m.bagaimana && `How: ${m.bagaimana}`, m.tindakan && `Tindakan: ${m.tindakan}`].filter(Boolean).join('\n') || '-')])));
+  let y = by + hh + th + 8;
+
+  // Judul kelompok: titik warna, judul, dan jumlah kapal.
+  const judulGrup = (t, n, warna, satuan = 'kapal') => {
+    if (y > H - 34) { doc.addPage(); y = 18; }
+    doc.setFillColor(...warna); doc.circle(M + 1.3, y - 1.3, 1.3, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(pdfT(t), M + 4.5, y);
+    const bxx = M + 6.5 + doc.getTextWidth(pdfT(t)), lb = `${n} ${satuan}`;
+    doc.setFontSize(7.5); const bw3 = doc.getTextWidth(lb) + 4;
+    doc.setFillColor(...S2); doc.setDrawColor(...LINE); doc.roundedRect(bxx, y - 3.4, bw3, 4.4, 2.2, 2.2, 'FD');
+    doc.setTextColor(...MUTED); doc.text(lb, bxx + 2, y - 0.3);
+    y += 2;
+  };
+  // Label berwarna tiap shift: [tulisan, warna tulisan, warna latar].
+  const pil = s => (s.st === 'lapor' ? (s.tem ? [`${s.tem} temuan`, BAD, BADS] : ['Aman', OK, OKS])
+    : s.st === 'belum' ? ['Belum', WARN, WARNS] : s.st === 'tol' ? ['Toleransi', WARN, [255, 246, 234]] : ['Belum onboard', MUTED, S2]);
+  // Keterangan: petugas yang melapor tiap shift beserta jam lapornya, lalu shift yang belum dilaporkan.
+  const ket = x => {
+    const lap = x.sh.filter(s => s.rep).map(s => `${s.rep.petugasNama} ${SLOTS[s.key].label} ${jamLH(s.rep.createdAt, d.tg)}${korN(s.rep) ? ` (${stLapor(s.rep).toLowerCase()})` : s.rep.data.terlambat ? ' (terlambat)' : ''}`);
+    const lain = x.sh.filter(s => s.st === 'belum' || s.st === 'tol').map(s => `${SLOTS[s.key].label} ${s.st === 'tol' ? 'toleransi onboard' : 'belum melapor'}`);
+    return pdfT([...lap.map((t, i) => `${i ? 'dan ' : 'Dilaporkan oleh '}${t}`), ...lain].join('\n') || '-');
+  };
+  const cT = 2 + nK, cK = 3 + nK;
+  const tabel = xs => {
+    autoTable(doc, { startY: y, theme: 'plain', margin: { left: M, right: M, top: 14, bottom: 14 },
+      styles: { fontSize: 8.6, cellPadding: { top: 1.7, bottom: 1.7, left: 1.5, right: 1.5 }, valign: 'middle', textColor: INK, overflow: 'linebreak' },
+      headStyles: { fontSize: 6.8, fontStyle: 'bold', textColor: MUTED, valign: 'bottom' },
+      head: [['NO', 'KAPAL', ...d.keys.map(k => `${SLOTS[k].label.toUpperCase()}\n${win(slotInfo(k, d.tg))}`), 'TEMUAN', 'KETERANGAN']],
+      body: xs.map((x, i) => [i + 1, pdfT(x.k.nama) + (x.grup === 'tol' ? `\n${tolKet(x.k)}` : ''), ...x.sh.map(s => pil(s)[0]), x.tem ? `${x.tem}` : 'Nihil', ket(x)]),
+      columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: nK > 1 ? 40 : 48 }, ...Object.fromEntries(d.keys.map((_, j) => [2 + j, { cellWidth: 25, halign: 'center', fontStyle: 'bold', fontSize: 7.2 }])), [cT]: { cellWidth: 15 }, [cK]: { fontSize: 7.6, textColor: MUTED } },
+      didParseCell: c => {
+        if (c.section === 'head') { if (c.column.index >= 2 && c.column.index < cT) c.cell.styles.halign = 'center'; return; }
+        const x = xs[c.row.index], j = c.column.index - 2;
+        if (c.column.index === 0) c.cell.styles.textColor = MUTED;
+        if (c.column.index === 1 && x.grup === 'tol') c.cell.styles.fontSize = 8.2;
+        if (j >= 0 && j < nK) c.cell.styles.textColor = pil(x.sh[j])[1];
+        if (c.column.index === cT) { c.cell.styles.textColor = x.tem ? BAD : MUTED; if (x.tem) c.cell.styles.fontStyle = 'bold'; }
+      },
+      willDrawCell: c => {
+        const j = c.column.index - 2;
+        if (c.section !== 'body' || j < 0 || j >= nK) return;
+        const p = pil(xs[c.row.index].sh[j]); doc.setFont('helvetica', 'bold'); doc.setFontSize(7.2);
+        const w = doc.getTextWidth(p[0]) + 4.5, h = 4.4;
+        doc.setFillColor(...p[2]); doc.roundedRect(c.cell.x + (c.cell.width - w) / 2, c.cell.y + (c.cell.height - h) / 2, w, h, 2.2, 2.2, 'F');
+      },
+      didDrawCell: c => {
+        const head = c.section === 'head'; doc.setDrawColor(...(head ? INK : LINE)); doc.setLineWidth(head ? 0.4 : 0.2);
+        doc.line(c.cell.x, c.cell.y + c.cell.height, c.cell.x + c.cell.width, c.cell.y + c.cell.height);
+      },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  };
+  const kosong = t => { doc.setFont('helvetica', 'italic'); doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.text(t, M + 4.5, y + 3.5); y += 11; };
+  [['selesai', 'Selesai Patroli Rutin', OK], ['belum', 'Belum Selesai Patroli', WARN], ['tol', 'Toleransi Onboard', TOL]].forEach(([g, t, w]) => {
+    const xs = grupStandar(d, g);
+    if (g === 'tol' && !xs.length) return;
+    judulGrup(t, xs.length, w);
+    if (xs.length) tabel(xs); else kosong('Nihil');
+  });
+  // Belum onboard: nama kapal dalam tiga kolom (urut ke bawah).
+  judulGrup('Belum Onboard', off.length, LINE);
+  if (!off.length) kosong('Nihil');
+  else {
+    const kol = 3, gap = 5, cw = (W - 2 * M - gap * (kol - 1)) / kol, rows = Math.ceil(off.length / kol), rh = 6.2;
+    y += 1;
+    for (let r = 0; r < rows; r++) {
+      if (y + rh > H - 16) { doc.addPage(); y = 18; }
+      for (let c = 0; c < kol; c++) {
+        const i = c * rows + r, x = off[i]; if (!x) continue;
+        const cx = M + c * (cw + gap);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.text(String(i + 1), cx, y + 4);
+        doc.setTextColor(...INK); doc.text(pdfT(x.k.nama), cx + 6, y + 4, { maxWidth: cw - 6 });
+        doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(cx, y + rh, cx + cw, y + rh);
+      }
+      y += rh;
+    }
+    y += 6;
+  }
+  // Total temuan
+  if (y > H - 26) { doc.addPage(); y = 18; }
+  doc.setFillColor(...S2); doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(pdfT(`Total temuan (${shLbl})`), M + 4, y + 6.4);
+  doc.setFontSize(11); doc.setTextColor(...(d.tem ? BAD : MUTED)); doc.text(d.tem ? String(d.tem) : 'Nihil', W - M - 4, y + 6.6, { align: 'right' });
+  y += 19;
+
+  const sub = (yy, t) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text(pdfT(t), M, yy); return yy + 2.5; };
+  const gaya = { theme: 'grid', margin: { left: M, right: M, top: 14, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: 1.8, valign: 'top', lineColor: LINE, textColor: INK }, headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold' } };
+  const tms = d.kapal.flatMap(x => x.sh.flatMap(s => (s.rep?.data.titik || []).flatMap(t => temuanTitik(t).map(m => [pdfT(x.k.nama), ...(nK > 1 ? [SLOTS[s.key].label] : []), pdfT(t.nama), pdfT([m.butir && !m.lama ? m.butir : '', m.apa || m.uraian].filter(Boolean).join('\n')), pdfT([m.siapa && `Who: ${m.siapa}`, m.bagaimana && `How: ${m.bagaimana}`, m.tindakan && `Tindakan: ${m.tindakan}`].filter(Boolean).join('\n') || '-')]))));
   if (tms.length) {
     if (y > H - 40) { doc.addPage(); y = 18; }
     y = sub(y, `Rincian temuan (${tms.length})`);
-    autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', 'Titik', 'Temuan', 'Keterangan']], body: tms.map((t, i) => [i + 1, ...t]),
-      columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 34 }, 2: { cellWidth: 28 }, 3: { textColor: BAD } } });
+    const o = nK > 1 ? 1 : 0;
+    autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', ...(o ? ['Shift'] : []), 'Titik', 'Temuan', 'Keterangan']], body: tms.map((t, i) => [i + 1, ...t]),
+      columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 34 }, ...(o ? { 2: { cellWidth: 16 } } : {}), [2 + o]: { cellWidth: 28 }, [3 + o]: { textColor: BAD } } });
     y = doc.lastAutoTable.finalY + 9;
   }
   if (y > H - 40) { doc.addPage(); y = 18; }
   y = sub(y, 'Laporan Aktifitas');
   const ketAkt = r => { const m = r.data.mulai || {}; return pdfT(r.akt === 'tamu' ? [m.nama, m.instansi].filter(Boolean).join(' · ') : r.akt === 'sts' ? (m.mitra ? `Mitra: ${m.mitra}` : '') : r.akt === 'lain' ? m.namaAkt || '' : [m.muatan, m.voyage && `Voyage ${m.voyage}`].filter(Boolean).join(' · ')); };
-  const body = d.grup.flatMap(x => [[{ content: AKT[x.a].nama, colSpan: 7, styles: { fillColor: [242, 244, 248], fontStyle: 'bold', textColor: NAVY, halign: 'left' } }],
+  const body = d.grup.flatMap(x => [[{ content: AKT[x.a].nama, colSpan: 7, styles: { fillColor: S2, fontStyle: 'bold', textColor: NAVY, halign: 'left' } }],
     ...(x.list.length ? x.list.map((r, i) => [i + 1, pdfT(shipName(r.kapalId)), `${tgl(r.data.mulai.at)} ${hm(r.data.mulai.at)}`, r.data.selesai ? `${tgl(r.data.selesai.at)} ${hm(r.data.selesai.at)}` : 'Berjalan', durHari((r.data.selesai ? new Date(r.data.selesai.at) : now) - new Date(r.data.mulai.at)), pdfT(r.data.mulai.lokasi || '-'), ketAkt(r) || '-'])
-      : [[{ content: 'Tidak ada', colSpan: 7, styles: { textColor: MUTED, fontStyle: 'italic', halign: 'left' } }]])]);
+      : [[{ content: 'Nihil', colSpan: 7, styles: { textColor: MUTED, fontStyle: 'italic', halign: 'left' } }]])]);
   autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', 'Mulai', 'Selesai', 'Durasi', 'Lokasi', 'Keterangan']], body,
     columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 34 }, 2: { cellWidth: 23 }, 3: { cellWidth: 23 }, 4: { cellWidth: 18 } } });
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-    doc.text(pdfT(`SmartPatrol OPR · ${tglWa(d.tg)} shift ${nomorShift(d.key)}`), M, H - 6);
+    doc.text(pdfT(`SmartPatrol OPR · Laporan Standar ${tglWa(d.tg)} shift ${nomorShifts(d.keys)}`), M, H - 6);
     doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
   }
   return { blob: doc.output('blob'), halaman: total };
@@ -2528,16 +2659,17 @@ async function muatRentang(a, b) {
 // Lembar WhatsApp. wa.gen menandai pembuatan PDF terbaru supaya hasil lama yang terlambat tidak dipakai.
 // Format PDF, dari tombol yang ditekan di halaman Laporan: 'standar' = PDF satu shift; 'domker' = Laporan Voyage semua kapal
 // onboard (voyage yang berjalan pada tanggal itu, satu PDF).
-const wa = { tg: '', key: 'pagi', format: 'standar', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
-const waNama = () => (wa.format === 'domker' ? `laporan-voyage-domker_${wa.tg}.pdf` : `laporan-pengamanan_${wa.tg}_shift${nomorShift(wa.key)}.pdf`);
-function waBuka(el) { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, key: b.key, format: el?.dataset?.f === 'domker' ? 'domker' : 'standar', ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
+const wa = { tg: '', keys: ['pagi'], format: 'standar', teks: '', pdf: null, gen: 0, err: '', ubahLink: false };
+const waNama = () => (wa.format === 'domker' ? `laporan-voyage-domker_${wa.tg}.pdf` : `laporan-pengamanan_${wa.tg}_shift${wa.keys.map(nomorShift).join('-')}.pdf`);
+// Shift bawaan: bila shift bawaan Shift 2, tanggal itu sudah lengkap, jadi kedua shift dipilih.
+function waBuka(el) { const b = shiftBawaan(); Object.assign(wa, { tg: b.tg, keys: b.key === 'malam' ? [...KEYS_SHIFT] : ['pagi'], format: el?.dataset?.f === 'domker' ? 'domker' : 'standar', ubahLink: !waGrup() }); waSheet(); waSiapkan(); }
 function waSheet() {
   const m = $('#menu'), hariIni = ymd(new Date()), link = waGrup(), share = !!navigator.canShare;
-  const shiftB = k => `<button type="button" class="chip" data-act="waShift" data-k="${k}" aria-pressed="${wa.key === k}">${SLOTS[k].label} <small>${win(slotInfo(k, wa.tg || hariIni))}</small></button>`;
-  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${wa.format === 'domker' ? 'Kirim FORMAT DOMKER ke WhatsApp' : 'Kirim Laporan Standar ke WhatsApp'}</b><small>${wa.format === 'domker' ? 'Laporan Voyage semua kapal ∙ PDF + teks pesan' : 'Satu shift ∙ PDF + teks pesan'}</small></div>
+  const shiftB = k => `<button type="button" class="chip" data-act="waShift" data-k="${k}" aria-pressed="${wa.keys.includes(k)}">${SLOTS[k].label} <small>${win(slotInfo(k, wa.tg || hariIni))}</small></button>`;
+  m.innerHTML = `<div class="grab"></div><div class="sheet-h"><b>${wa.format === 'domker' ? 'Kirim FORMAT DOMKER ke WhatsApp' : 'Kirim Laporan Standar ke WhatsApp'}</b><small>${wa.format === 'domker' ? 'Laporan Voyage semua kapal ∙ PDF + teks pesan' : 'Satu atau kedua shift ∙ PDF + teks pesan'}</small></div>
 <div class="wa-f">
 <div class="wa-row"><label class="lp-fl"><span>Tanggal</span><input id="waTgl" type="date" value="${wa.tg}" max="${hariIni}"></label>
-<div class="lp-fl"><span>Shift</span><div class="chips wa-sh">${shiftB('pagi')}${shiftB('malam')}</div></div></div>
+<div class="lp-fl"><span>Shift (pilih satu atau keduanya)</span><div class="chips wa-sh">${shiftB('pagi')}${shiftB('malam')}</div></div></div>
 
 <label class="lp-fl"><span>Teks pesan (bisa diubah sebelum dikirim)</span><textarea id="waTeks" rows="12" spellcheck="false">${esc(wa.teks)}</textarea></label>
 <p class="wa-st" id="waSt" role="status">${waStatus()}</p>
@@ -2552,7 +2684,7 @@ function waSheet() {
 }
 // Tulisan tombol Kirim: PDF gagal dibuat (wa.err) tidak boleh terbaca "Menyiapkan PDF…" terus.
 const waTombol = () => (wa.pdf ? 'Kirim ke WhatsApp' : wa.err ? 'PDF tidak bisa dibuat' : 'Menyiapkan PDF…');
-const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaNomor ? `${wa.pdf.tanpaNomor} kapal belum ada nomor voyage ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShift(wa.key)}`}…`);
+const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaNomor ? `${wa.pdf.tanpaNomor} kapal belum ada nomor voyage ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShifts(wa.keys)}`}…`);
 // Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
 function waSegar() {
   const st = $('#waSt'); if (st) st.innerHTML = waStatus();
@@ -2566,9 +2698,9 @@ async function waSiapkan() {
   try {
     await muatRentang(geserHari(wa.tg, -7), wa.tg);
     if (g !== wa.gen) return;
-    const d = dataShift(wa.tg, wa.key); wa.teks = teksWa(d);
+    const d = dataStandar(wa.tg, wa.keys); wa.teks = teksWa(d);
     const t = $('#waTeks'); if (t) t.value = wa.teks;
-    const pdf = wa.format === 'domker' ? await pdfVoyageSemua(wa.tg) : await pdfShift(d);
+    const pdf = wa.format === 'domker' ? await pdfVoyageSemua(wa.tg) : await pdfStandar(d);
     if (g !== wa.gen) return;
     wa.pdf = pdf;
   } catch (e) { if (g !== wa.gen) return; console.warn('Laporan WhatsApp gagal disiapkan', e); wa.err = String(e?.message || e).slice(0, 240); }
@@ -2585,7 +2717,7 @@ function waKirim() {
   const file = new File([wa.pdf.blob], waNama(), { type: 'application/pdf' });
   const salin = waSalinTeks().then(() => true, () => false);
   if (navigator.canShare?.({ files: [file] })) {
-    navigator.share({ files: [file], text: wa.teks, title: `Laporan ${tglWa(wa.tg)} shift ${nomorShift(wa.key)}` })
+    navigator.share({ files: [file], text: wa.teks, title: `Laporan ${tglWa(wa.tg)} shift ${nomorShifts(wa.keys)}` })
       .then(() => toast('Bila kolom keterangan PDF di WhatsApp kosong, tempel teks (sudah disalin) di sana sebelum kirim.'))
       .catch(e => { if (e?.name !== 'AbortError') { toast('Bagikan gagal. PDF diunduh; kirim manual ke grup.'); waUnduhPdf(); } });
     return;
@@ -3907,9 +4039,16 @@ const ACT = {
   lpBuka: el => { const k = el.dataset.k; if (lapBuka.has(k)) lapBuka.delete(k); else lapBuka.add(k); render(); },
   lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'tutup' ? lapTutup.add(b.dataset.d) : lapTutup.delete(b.dataset.d))); render(); },
   lpPdf: el => unduhPdf(el),
-  // Laporan satu shift ke WhatsApp
+  // Laporan Standar / FORMAT DOMKER ke WhatsApp
   waBuka,
-  waShift: el => { wa.key = el.dataset.k; document.querySelectorAll('.wa-sh .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === wa.key)); waSiapkan(); waSegar(); },
+  // Shift bisa dipilih satu atau keduanya; minimal satu tetap terpilih.
+  waShift: el => {
+    const k = el.dataset.k, on = wa.keys.includes(k);
+    if (on && wa.keys.length === 1) return toast('Pilih minimal satu shift');
+    wa.keys = KEYS_SHIFT.filter(x => (x === k ? !on : wa.keys.includes(x)));
+    document.querySelectorAll('.wa-sh .chip').forEach(b => b.setAttribute('aria-pressed', wa.keys.includes(b.dataset.k)));
+    waSiapkan(); waSegar();
+  },
   waUbahLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = true; waSheet(); $('#waLinkIn')?.focus(); },
   waBatalLink: () => { wa.teks = $('#waTeks')?.value ?? wa.teks; wa.ubahLink = false; waSheet(); },
   waSimpanLink: async el => {
