@@ -2018,23 +2018,31 @@ ${tolN ? `<p class="dh-onb">${ic('anchor', 16)}<span><b>${tolN} kapal Toleransi 
       return `<tr><td><a class="tk" href="#/armada/${esc(x.k.id)}"><b>${esc(x.k.nama)}</b></a><small>${esc(x.k.jenis)}</small></td><td data-l="Security level">${x.sec ? `${secPill(x.sec.l)}${x.sec.at ? `<small>per ${hm(x.sec.at)} ∙ ${tgl(x.sec.at)}</small>` : ''}` : none}</td><td data-l="${SLOTS.pagi.label}">${pillSt(x.pagi)}</td><td data-l="${SLOTS.malam.label}">${pillSt(x.malam)}</td><td data-l="Aktivitas kapal">${x.kond ? kondisiSel(x.kond) : x.run.length ? x.run.map(r => `${esc(r.nama)} <small>sejak ${hm(r.at)}</small>`).join('') : `<span class="muted">${x.onb ? 'Belum tercatat' : 'Belum onboard'}</span>`}${x.sdg.map(sdgPill).join('')}</td><td data-l="Temuan">${nf ? `<span class="pill bad">${nf} terbuka</span>` : none}</td></tr>`;
     }).join('')}</tbody></table></div></section>
 <aside><h2 class="sec">Temuan terbuka</h2>${fs.length ? fs.map(fcard).join('') : '<p class="empty">Tidak ada temuan terbuka.</p>'}</aside></div>
-${rekapHtml(now)}
-${CLOUD ? '' : '<p class="note">Prototipe: kapal yang belum punya laporan dari perangkat ini memakai data contoh supaya dashboard terlihat terisi. Rekap seluruh tanggal hanya menghitung laporan di perangkat ini.</p>'}`,
+${CLOUD ? '' : '<p class="note">Prototipe: kapal yang belum punya laporan dari perangkat ini memakai data contoh supaya dashboard terlihat terisi.</p>'}`,
   };
 }
 
-/* ---------- Dashboard: rekap seluruh tanggal ---------- */
-// Total sejak laporan/onboard pertama sampai sekarang. Mode server: dashboard hanya memuat laporan 7 hari terakhir, jadi untuk
+/* ---------- Rekap seluruh tanggal (halaman Laporan dan PDF Laporan Standar) ---------- */
+// Total sejak laporan/onboard pertama sampai sekarang. Mode server: aplikasi hanya memuat laporan 7 hari terakhir, jadi untuk
 // rekap diambil kolom ringan semua laporan (jenis, kapal, tanggal, shift; tanpa isi dan foto) ditambah titik laporan yang ada
 // temuannya. Hasilnya di memori, diambil ulang tiap 15 menit; laporan yang termuat di HP ini (R) selalu menang karena lebih baru.
 const REKAP_ULANG = 15 * 60000;
 const rekap = { rows: null, lagi: 0, muat: null, err: '' }; // lagi = waktu boleh mengambil lagi
 function pastikanRekap() {
-  if (!CLOUD || !supOk() || rekap.muat || !navigator.onLine || Date.now() < rekap.lagi) return;
+  if (CLOUD && supOk() && !rekap.muat && navigator.onLine && Date.now() >= rekap.lagi) muatRekap();
+}
+// Untuk PDF: tunggu rekap selesai dimuat (dicoba lagi bila sebelumnya gagal). Hasil false = rekap tidak tersedia.
+async function rekapSiap() {
+  if (!CLOUD) return true;
+  if (!rekap.muat && navigator.onLine && (!rekap.rows || Date.now() >= rekap.lagi)) muatRekap();
+  if (rekap.muat) await rekap.muat;
+  return !!rekap.rows;
+}
+function muatRekap() {
   rekap.muat = tarikRekap()
     .then(rows => { rekap.rows = rows; rekap.err = ''; rekap.lagi = Date.now() + REKAP_ULANG; },
       e => { console.warn('Rekap belum termuat', e); rekap.err = pesanAwan(e, 'Rekap belum termuat'); rekap.lagi = Date.now() + 50000; })
-    .finally(() => { rekap.muat = null; if (route().r === 'dashboard' && bolehRender()) render(); });
+    .finally(() => { rekap.muat = null; if (route().r === 'laporan' && bolehRender()) render(); });
 }
 async function tarikRekap() {
   // Server memberi paling banyak 1000 baris per permintaan: ambil per halaman sampai habis.
@@ -2075,22 +2083,72 @@ function hitungRekap(now = new Date()) {
     patroli: n('rutin'), aman: rows.filter(x => x.type === 'rutin' && !x.tem).length, temuan: rows.reduce((a, x) => a + x.tem, 0),
     aktivitas: n('aktivitas'), sounding: n('sounding'), lop: n('lop'), lain: n('dokumen') };
 }
+// Isi kotak rekap, sama untuk halaman Laporan dan PDF. d = hasil hitungRekap, atau null selama belum termuat (hanya judulnya).
+function rekapIsi(d) {
+  // Persen dibulatkan ke bawah supaya 100% hanya tertulis bila memang semuanya.
+  const f = v => v.toLocaleString('id-ID'), pct = (a, b) => (b ? Math.floor((a / b) * 100) : 0), v = x => (d ? f(x) : null), z = d || {};
+  return {
+    sejak: d ? fromYmd(d.awal).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '', hari: v(z.hari),
+    patroli: v(z.patroli), patuh: d ? pct(d.wajib - d.missed, d.wajib) : 0, wajib: z.wajib || 0,
+    patuhKet: d ? (d.wajib ? `${f(d.wajib - d.missed)} dari ${f(d.wajib)} shift wajib sudah dilaporkan` : 'Belum ada shift wajib yang selesai') : '',
+    kotak: [
+      { cls: d ? 'ok' : '', ikon: 'check', label: 'Total aman', n: v(z.aman), ket: z.patroli ? `${pct(z.aman, z.patroli)}% patroli tanpa temuan` : 'Belum ada patroli' },
+      { cls: z.temuan ? 'bad' : '', ikon: 'alert', label: 'Total temuan', n: v(z.temuan), ket: z.temuan ? 'dari patroli dan aktifitas' : 'Tidak ada temuan' },
+      { cls: z.missed ? 'warn' : '', ikon: 'clock', label: 'Total missed', n: v(z.missed), ket: z.missed ? 'shift wajib tidak dilaporkan' : 'Tidak ada shift terlewat' },
+      { cls: '', ikon: 'anchor', label: 'Total aktifitas', n: v(z.aktivitas), ket: 'aktifitas kapal tercatat' },
+      { cls: '', ikon: 'doc', label: 'Total dokumen tersubmit', n: v(z.sounding + z.lop + z.lain), ket: d ? `${f(d.sounding)} sounding ∙ ${f(d.lop)} LoP ∙ ${f(d.lain)} dokumen lain` : '' },
+    ],
+  };
+}
 function rekapHtml(now) {
   pastikanRekap();
-  const siap = !CLOUD || !!rekap.rows, d = siap ? hitungRekap(now) : null, f = v => v.toLocaleString('id-ID');
-  // Persen dibulatkan ke bawah supaya 100% hanya tertulis bila memang semuanya.
-  const pct = (a, b) => (b ? Math.floor((a / b) * 100) : 0), patuh = d ? pct(d.wajib - d.missed, d.wajib) : 0, dok = d ? d.sounding + d.lop + d.lain : 0;
-  const v = x => (d ? f(x) : '<i class="rk-sk" aria-hidden="true"></i>');
-  const kotak = (cls, ikon, label, nilai, ket) => `<div class="rk-t ${cls}"><dt><span class="rk-i">${ic(ikon, 20)}</span>${label}</dt><dd><b>${v(nilai)}</b><small>${d ? ket : '&nbsp;'}</small></dd></div>`;
-  return `<section class="rk" aria-labelledby="rk-h"><div class="rk-h"><h2 class="sec" id="rk-h">Rekap seluruh tanggal</h2><p>${d ? `${esc(fromYmd(d.awal).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }))} sampai sekarang ∙ ${f(d.hari)} hari` : rekap.err ? esc(rekap.err) : navigator.onLine ? 'Memuat semua laporan dari server…' : 'Perlu sinyal untuk memuat rekap dari server.'}</p></div>
+  const d = !CLOUD || rekap.rows ? hitungRekap(now) : null, x = rekapIsi(d), v = n => n ?? '<i class="rk-sk" aria-hidden="true"></i>';
+  const info = d ? `${esc(x.sejak)} sampai sekarang ∙ ${x.hari} hari` : rekap.err ? esc(rekap.err) : navigator.onLine ? 'Memuat semua laporan dari server…' : 'Perlu sinyal untuk memuat rekap dari server.';
+  return `<aside class="rk" aria-labelledby="rk-h"><div class="rk-h"><h2 class="sec" id="rk-h">Rekap seluruh tanggal</h2><p>${info}</p></div>
 <dl class="rk-g"${d ? '' : ' aria-busy="true"'}>
-<div class="rk-t rk-u"><dt><span class="rk-i">${ic('shield', 20)}</span>Total patroli rutin</dt><dd><b>${v(d?.patroli)}</b><span class="rk-m"><i style="width:${patuh}%"></i></span><small>${!d ? '&nbsp;' : d.wajib ? `Kepatuhan <strong>${patuh}%</strong> ∙ ${f(d.wajib - d.missed)} dari ${f(d.wajib)} shift wajib sudah dilaporkan` : 'Belum ada shift wajib yang selesai'}</small></dd></div>
-${kotak(d ? 'ok' : '', 'check', 'Total aman', d?.aman, d?.patroli ? `${pct(d.aman, d.patroli)}% patroli tanpa temuan` : 'Belum ada patroli')}
-${kotak(d?.temuan ? 'bad' : '', 'alert', 'Total temuan', d?.temuan, d?.temuan ? 'dari patroli dan aktifitas' : 'Tidak ada temuan')}
-${kotak(d?.missed ? 'warn' : '', 'clock', 'Total missed', d?.missed, d?.missed ? 'shift wajib tidak dilaporkan' : 'Tidak ada shift terlewat')}
-${kotak('w3', 'anchor', 'Total aktifitas', d?.aktivitas, 'aktifitas kapal tercatat')}
-${kotak('w3', 'doc', 'Total dokumen tersubmit', dok, `${f(d?.sounding || 0)} sounding ∙ ${f(d?.lop || 0)} LoP ∙ ${f(d?.lain || 0)} dokumen lain`)}
-</dl></section>`;
+<div class="rk-t rk-u"><dt><span class="rk-i">${ic('shield', 20)}</span>Total patroli rutin</dt><dd><b>${v(x.patroli)}</b><span class="rk-m"><i style="width:${x.patuh}%"></i></span><small>${!d ? '&nbsp;' : x.wajib ? `Kepatuhan <strong>${x.patuh}%</strong> ∙ ${x.patuhKet}` : x.patuhKet}</small></dd></div>
+${x.kotak.map(k => `<div class="rk-t ${k.cls}"><dt><span class="rk-i">${ic(k.ikon, 18)}</span>${k.label}</dt><dd><b>${v(k.n)}</b><small>${d ? k.ket : '&nbsp;'}</small></dd></div>`).join('\n')}
+</dl></aside>`;
+}
+// Ikon untuk PDF (jsPDF tidak bisa memakai SVG): garis di kotak 24 × 24, bentuknya sama dengan ICON di aplikasi.
+// Tiap garis: [x awal, y awal, geseran (2 angka = lurus, 6 angka = lengkung), tertutup]; c = lingkaran [x, y, jari-jari].
+const IKON_PDF = {
+  shield: { g: [[12, 3, [[7.5, 3], [0, 5.5], [0, 4.6, -3.2, 8.2, -7.5, 9.5], [-4.3, -1.3, -7.5, -4.9, -7.5, -9.5], [0, -5.5]], 1], [8.8, 12, [[2.3, 2.3], [4.2, -4.6]]]] },
+  check: { g: [[5, 12.5, [[4.5, 4.5], [9.5, -9.5]]]] },
+  alert: { g: [[12, 3.5, [[9, 16], [-18, 0]], 1], [12, 10, [[0, 4.5]]], [12, 17, [[0, 0.3]]]] },
+  clock: { g: [[12, 7.5, [[0, 4.5], [3, 2]]]], c: [[12, 12, 8.5]] },
+  anchor: { g: [[12, 7, [[0, 14]]], [8, 10.5, [[8, 0]]], [4.5, 13.5, [[0, 4.14, 3.36, 7.5, 7.5, 7.5], [4.14, 0, 7.5, -3.36, 7.5, -7.5]]]], c: [[12, 5, 2]] },
+  doc: { g: [[6, 3, [[8, 0], [4, 4], [0, 14], [-12, 0]], 1], [14, 3, [[0, 4], [4, 0]]], [9, 12, [[6, 0]]], [9, 16, [[6, 0]]]] },
+};
+function ikonPdf(doc, nama, x, y, sisi, warna) {
+  const k = sisi / 24, I = IKON_PDF[nama];
+  doc.setDrawColor(...warna); doc.setLineWidth(1.9 * k); doc.setLineCap('round'); doc.setLineJoin('round');
+  I.g.forEach(([a, b, geser, tutup]) => doc.lines(geser, x + a * k, y + b * k, [k, k], 'S', !!tutup));
+  (I.c || []).forEach(([a, b, r]) => doc.circle(x + a * k, y + b * k, r * k, 'S'));
+  doc.setLineCap('butt'); doc.setLineJoin('miter');
+}
+// Rekap di PDF: kotak biru patroli di kiri (dua baris), lalu 3 + 2 kotak. y = tepi atas kotak; tinggi seluruhnya REKAP_PDF_T mm.
+const REKAP_PDF_T = 55;
+function gambarRekapPdf(doc, x, y0, M, lebar) {
+  const NAVY = [11, 31, 75], INK = [10, 22, 48], MUTED = [78, 92, 116], LINE = [214, 220, 230], S2 = [242, 244, 248], PUTIH = [255, 255, 255];
+  const WARNA = { ok: [10, 127, 90], bad: [232, 64, 28], warn: [184, 90, 0] }, celah = 3, t = (REKAP_PDF_T - celah) / 2, wu = 45, wk = lebar - wu - celah;
+  const tulis = (s, a, b, ukuran, warna, tebal) => { doc.setFont('helvetica', tebal ? 'bold' : 'normal'); doc.setFontSize(ukuran); doc.setTextColor(...warna); doc.text(typeof s === 'string' ? pdfT(s) : s, a, b); };
+  const chip = (nama, a, b, latar, warna) => { doc.setFillColor(...latar); doc.roundedRect(a, b, 6.4, 6.4, 1.6, 1.6, 'F'); ikonPdf(doc, nama, a + 1.3, b + 1.3, 3.8, warna); };
+  doc.setFillColor(...NAVY); doc.roundedRect(M, y0, wu, REKAP_PDF_T, 2.6, 2.6, 'F');
+  chip('shield', M + 4, y0 + 4, [41, 58, 103], PUTIH); tulis('Total patroli rutin', M + 12.4, y0 + 8.3, 8.8, PUTIH, 1);
+  let fs = 40; doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); while (fs > 18 && doc.getTextWidth(x.patroli) > wu - 8) doc.setFontSize(fs -= 1);
+  tulis(x.patroli, M + 3.6, y0 + 32, fs, PUTIH, 1);
+  doc.setFillColor(36, 78, 94); doc.roundedRect(M + 4, y0 + 37.4, wu - 8, 1.6, 0.8, 0.8, 'F');
+  if (x.patuh) { doc.setFillColor(61, 220, 151); doc.roundedRect(M + 4, y0 + 37.4, Math.max(1.6, ((wu - 8) * x.patuh) / 100), 1.6, 0.8, 0.8, 'F'); }
+  if (x.wajib) tulis(`Kepatuhan ${x.patuh}%`, M + 4, y0 + 43.8, 7.8, PUTIH, 1);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4);
+  tulis(doc.splitTextToSize(pdfT(x.patuhKet), wu - 8), M + 4, y0 + (x.wajib ? 47.6 : 43.8), 7.4, [168, 183, 216]);
+  x.kotak.forEach((k, i) => {
+    const atas = i < 3, n = atas ? 3 : 2, w = (wk - celah * (n - 1)) / n, a = M + wu + celah + (atas ? i : i - 3) * (w + celah), b = y0 + (atas ? 0 : t + celah), c = WARNA[k.cls];
+    doc.setFillColor(...PUTIH); doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(a, b, w, t, 2.6, 2.6, 'FD');
+    chip(k.ikon, a + 3.6, b + 3.6, c || S2, c ? PUTIH : MUTED); tulis(k.label, a + 12, b + 7.9, 8.6, INK, 1);
+    tulis(k.n, a + 3.5, b + 18.4, 20, ['bad', 'warn'].includes(k.cls) ? c : INK, 1); tulis(k.ket, a + 3.6, b + 22.9, 7.4, MUTED);
+  });
 }
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
@@ -2304,7 +2362,7 @@ ${lpSel('lpStatus', STATUS_LAP, f.status, 'Status')}
 <div class="pg-bar"><p><span><b>${reps.length}</b> laporan</span><span><b>${nP}</b> patroli</span><span><b>${nT}</b> temuan</span><span><b>${nL}</b> LoP</span><span><b>${g.length}</b> tanggal</span></p>
 <div class="pg-tools">${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="standar" title="Kirim laporan satu atau kedua shift ke grup WhatsApp">${ic('chat', 18)} Laporan Standar</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="domker" title="Kirim Laporan Voyage semua kapal ke grup WhatsApp">${ic('chat', 18)} FORMAT DOMKER</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button></div></div>
 ${arsip.err ? `<p class="callout bad lp-err" role="alert">${esc(arsip.err)} <button type="button" class="btn sm ghost" data-act="lpRetry">Coba lagi</button></p>` : arsip.muat && g.length ? `<p class="pg-note">${ic('refresh', 15)} Memuat laporan dari server…</p>` : ''}
-<div class="lp-body">${durasiTabel(f)}${isi}</div>
+<div class="lp-cols">${rekapHtml(now)}<div class="lp-body">${durasiTabel(f)}${isi}</div></div>
 ${CLOUD ? '' : '<p class="note">Prototipe: halaman ini hanya berisi laporan yang tersimpan di perangkat ini (tanpa data contoh dashboard).</p>'}`,
   };
 }
@@ -2570,9 +2628,9 @@ function teksWa(d, now = new Date()) {
     ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)}) - ${shiftWa(x)}`)] : [])].join('\n');
 }
 // PDF Laporan Standar (A4 tegak): ringkasan patroli, tabel kapal per kelompok (aktivitas, status tiap shift, temuan, keterangan petugas
-// dan jam lapor), daftar kapal belum onboard, rincian temuan, dan aktivitas selama shift yang dipilih.
+// dan jam lapor), daftar kapal belum onboard, rincian temuan, aktivitas selama shift yang dipilih, dan rekap seluruh tanggal.
 async function pdfStandar(d) {
-  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), now = new Date();
+  const [{ jsPDF, autoTable }, logo, adaRekap] = await Promise.all([muatPdf(), muatLogoPdf(), rekapSiap()]), now = new Date();
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
   const NAVY = [11, 31, 75], INK = [10, 22, 48], MUTED = [78, 92, 116], LINE = [214, 220, 230], S2 = [242, 244, 248];
   const OK = [10, 127, 90], OKS = [227, 243, 236], BAD = [232, 64, 28], BADS = [253, 236, 231], WARN = [184, 90, 0], WARNS = [251, 239, 224], TOL = [200, 150, 100];
@@ -2642,7 +2700,8 @@ async function pdfStandar(d) {
   };
   const cS = 3, cT = cS + nK, cK = cT + 1; // kolom: No, Kapal, Aktifitas, shift (mulai cS), Temuan, Keterangan
   const tabel = xs => {
-    autoTable(doc, { startY: y, theme: 'plain', margin: { left: M, right: M, top: 14, bottom: 14 },
+    // rowPageBreak 'avoid': baris kapal tidak dipotong antar halaman (potongannya tidak punya nomor baris, sehingga label shift gagal digambar).
+    autoTable(doc, { startY: y, theme: 'plain', rowPageBreak: 'avoid', margin: { left: M, right: M, top: 14, bottom: 14 },
       styles: { fontSize: 8.6, cellPadding: { top: 1.7, bottom: 1.7, left: 1.5, right: 1.5 }, valign: 'middle', textColor: INK, overflow: 'linebreak' },
       headStyles: { fontSize: 6.8, fontStyle: 'bold', textColor: MUTED, valign: 'bottom' },
       head: [['NO', 'KAPAL', 'AKTIFITAS', ...d.keys.map(k => `${SLOTS[k].label.toUpperCase()}\n${win(slotInfo(k, d.tg))}`), 'TEMUAN', 'KETERANGAN']],
@@ -2723,13 +2782,24 @@ async function pdfStandar(d) {
       : [[{ content: 'Nihil', colSpan: 7, styles: { textColor: MUTED, fontStyle: 'italic', halign: 'left' } }]])]);
   autoTable(doc, { ...gaya, startY: y, head: [['No', 'Kapal', 'Mulai', 'Selesai', 'Durasi', 'Lokasi', 'Keterangan']], body,
     columnStyles: { 0: { cellWidth: 10, halign: 'right' }, 1: { cellWidth: 34 }, 2: { cellWidth: 23 }, 3: { cellWidth: 23 }, 4: { cellWidth: 18 } } });
+  // Paling bawah: rekap seluruh tanggal sampai PDF dibuat (tidak terpotong antar halaman). Bila rekap tidak bisa dimuat dari
+  // server, PDF tetap dibuat tanpa rekap dan lembar WhatsApp memberi tahu (tanpaRekap).
+  if (adaRekap) {
+    const x = rekapIsi(hitungRekap(now));
+    y = doc.lastAutoTable.finalY + 12;
+    if (y + 3 + REKAP_PDF_T > H - 14) { doc.addPage(); y = 18; }
+    const yk = sub(y, 'Rekap seluruh tanggal') + 1.5;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+    doc.text(pdfT(`${x.sejak} sampai ${tgl(now)} ${now.getFullYear()} ${hm(now)} ${tz()} · ${x.hari} hari`), W - M, y, { align: 'right' });
+    gambarRekapPdf(doc, x, yk, M, W - 2 * M);
+  }
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
     doc.text(pdfT(`SmartPatrol OPR · Laporan Standar ${tglWa(d.tg)} shift ${nomorShifts(d.keys)}`), M, H - 6);
     doc.text(`Halaman ${i} dari ${total}`, W - M, H - 6, { align: 'right' });
   }
-  return { blob: doc.output('blob'), halaman: total };
+  return { blob: doc.output('blob'), halaman: total, tanpaRekap: !adaRekap };
 }
 // Mode server: muat laporan tanggal itu dan 7 hari sebelumnya (aktivitas panjang yang dimulai lebih awal).
 async function muatRentang(a, b) {
@@ -2764,7 +2834,7 @@ function waSheet() {
 }
 // Tulisan tombol Kirim: PDF gagal dibuat (wa.err) tidak boleh terbaca "Menyiapkan PDF…" terus.
 const waTombol = () => (wa.pdf ? 'Kirim ke WhatsApp' : wa.err ? 'PDF tidak bisa dibuat' : 'Menyiapkan PDF…');
-const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaNomor ? `${wa.pdf.tanpaNomor} kapal belum ada nomor voyage ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShifts(wa.keys)}`}…`);
+const waStatus = () => (wa.err ? `<span class="tbad">${esc(wa.err)}</span>` : wa.pdf ? `${ic('check', 16)} PDF siap ∙ ${wa.pdf.kapal ? `${wa.pdf.kapal} kapal ∙ ` : ''}${wa.pdf.tanpaNomor ? `${wa.pdf.tanpaNomor} kapal belum ada nomor voyage ∙ ` : ''}${wa.pdf.halaman} halaman ∙ ${esc(waNama())}${wa.pdf.tanpaRekap ? ' ∙ <span class="tbad">Rekap seluruh tanggal tidak ikut (gagal dimuat dari server). Tutup lalu buka lagi lembar ini untuk mencoba lagi.</span>' : ''}` : `${ic('refresh', 16)} Menyiapkan ${wa.format === 'domker' ? `Laporan Voyage semua kapal ${esc(tglWa(wa.tg))}` : `laporan ${esc(tglWa(wa.tg))} shift ${nomorShifts(wa.keys)}`}…`);
 // Perbarui bagian lembar tanpa menggambar ulang (supaya teks yang sedang diedit tidak hilang).
 function waSegar() {
   const st = $('#waSt'); if (st) st.innerHTML = waStatus();
