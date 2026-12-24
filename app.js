@@ -2602,30 +2602,52 @@ function dataStandar(tg, keys) {
   return { tg, keys, shifts, kapal, grup, tem: kapal.reduce((n, x) => n + x.tem, 0) };
 }
 const grupStandar = (d, g) => d.kapal.filter(x => x.grup === g);
-// Penerima dan tembusan laporan WhatsApp, ditulis di awal pesan (bintang = tebal di WhatsApp).
-const TUJUAN_WA = ['Paban VI/Binkuat Sopsal', '*Sr.Manager HSSE shipping & Marine PPN*'];
-const TEMBUSAN_WA = ['Ast.Manager Security Shipping Marine', 'Pabanda Renkuat Sopsal'];
-// Salam menurut jam teks dibuat: Pagi 03.00–10.59, Siang 11.00–17.59, Malam 18.00–02.59.
-const salamWa = (now = new Date()) => { const h = now.getHours(); return h >= 3 && h < 11 ? 'Pagi' : h >= 11 && h < 18 ? 'Siang' : 'Malam'; };
-// Status satu shift di teks WhatsApp, mis. "Shift 1 aman", "Shift 2 ada 2 temuan", "Shift 2 belum patroli".
-const stShiftWa = s => (s.st === 'lapor' ? `${s.tem ? `ada ${s.tem} temuan` : 'aman'}${korN(s.rep) ? ` (${stLapor(s.rep).toLowerCase()})` : ''}`
-  : s.st === 'belum' ? 'belum patroli' : s.st === 'tol' ? 'toleransi onboard' : 'belum onboard');
-const shiftWa = x => x.sh.map(s => `${SLOTS[s.key].label} ${stShiftWa(s)}`).join(', ');
-// Teks WhatsApp: pembuka (Kepada Yth, Tembusan, salam, kalimat izin melaporkan), lalu kapal dikelompokkan Selesai / Belum selesai /
-// Belum onboard, masing-masing bernomor sendiri, dengan status tiap shift yang dipilih. Kelompok kosong dan total temuan 0
-// ditulis "nihil". Total temuan ditulis sebelum kelompok Belum onboard. Kelompok Toleransi onboard hanya ditulis bila ada kapalnya.
-// Aktivitas kapal tidak ditulis di teks; rinciannya ada di PDF yang dikirim bersama teks.
+// Salam menurut jam teks dibuat: pagi 03.00–10.59, siang 11.00–17.59, malam 18.00–02.59.
+const salamWa = (now = new Date()) => { const h = now.getHours(); return h >= 3 && h < 11 ? 'pagi' : h >= 11 && h < 18 ? 'siang' : 'malam'; };
+// Musim NATARU dari tanggal laporan: Juli–Desember 2026 = 2026/2027, Januari–Juni 2027 = 2026/2027.
+const nataru = tg => { const d = fromYmd(tg), y = d.getFullYear() - (d.getMonth() < 6 ? 1 : 0); return `${y}/${y + 1}`; };
+// Status satu shift di teks WhatsApp, mis. "Aman", "2 temuan", "Belum melaksanakan patroli".
+const stShiftWa = s => (s.st === 'lapor' ? `${s.tem ? `${s.tem} temuan` : 'Aman'}${korN(s.rep) ? ` (${stLapor(s.rep).toLowerCase()})` : ''}`
+  : s.st === 'belum' ? 'Belum melaksanakan patroli' : s.st === 'tol' ? 'Toleransi waktu onboard' : 'Belum onboard');
+// Status kedua shift sama digabung: "Shift 1 dan 2: Aman". Berbeda: "Shift 1: Aman; Shift 2: Belum melaksanakan patroli".
+const shiftWa = x => {
+  const st = x.sh.map(stShiftWa);
+  return st.length > 1 && st.every(t => t === st[0]) ? `Shift ${x.sh.map(s => nomorShift(s.key)).join(' dan ')}: ${st[0]}` : x.sh.map((s, i) => `${SLOTS[s.key].label}: ${st[i]}`).join('; ');
+};
+// Teks WhatsApp: salam, kalimat pembuka, lalu I. selesai patroli, II. belum selesai, III. belum onboard, IV. rekapitulasi,
+// V. kesimpulan. Tiap kapal masuk tepat satu dari kelompok I–III, jadi jumlahnya selalu sama dengan total nominasi.
+// Toleransi onboard dihitung sudah onboard: masuk I bila shift lain yang dipilih sudah dilaporkan, selain itu II.
+// Kesimpulan mengikuti data: "aman dan kondusif" hanya ditulis bila ada laporan patroli dan tidak ada temuan.
+// Aktivitas kapal dan rincian temuan tidak ditulis di teks; ada di PDF Laporan Standar.
 function teksWa(d, now = new Date()) {
-  const daftar = (judul, xs, baris) => [judul, ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['nihil'])];
-  const tol = grupStandar(d, 'tol');
-  return ['Kepada Yth :', ...TUJUAN_WA.map((t, i) => `${i + 1}. ${t}`), '', 'Tembusan :', ...TEMBUSAN_WA.map((t, i) => `${i + 1}. ${t}`), '',
-    `Selamat ${salamWa(now)}`,
-    `Izin Melaporkan Kegiatan Satgas NATARU dalam rangka Pengamanan Kapal Operasional PT. Pertamina PATRA NIAGA (PPN) pada hari ${tglPanjang(fromYmd(d.tg))}`,
-    '', ...daftar('*Selesai Patroli Rutin*', grupStandar(d, 'selesai'), x => `${x.k.nama} - ${shiftWa(x)}`),
-    '', ...daftar('*Belum Selesai Patroli*', grupStandar(d, 'belum'), x => `${x.k.nama} - ${shiftWa(x)}`),
-    '', `total temuan ${d.tem || 'nihil'}`,
-    '', ...daftar('*Belum onboard:*', grupStandar(d, 'off'), x => x.k.nama),
-    ...(tol.length ? ['', ...daftar('*Toleransi onboard:*', tol, x => `${x.k.nama} (${tolKet(x.k)}) - ${shiftWa(x)}`)] : [])].join('\n');
+  const selesai = d.kapal.filter(x => x.sh.some(s => s.st === 'lapor') && !x.sh.some(s => s.st === 'belum'));
+  const off = grupStandar(d, 'off'), belum = d.kapal.filter(x => !selesai.includes(x) && !off.includes(x));
+  const n = d.kapal.length, persen = v => `${v} kapal (${(n ? (v / n) * 100 : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%)`;
+  const bagian = (judul, xs, baris) => ['', `${judul} (${xs.length} Kapal)`, '', ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['NIHIL'])];
+  const rinci = x => `${x.k.nama} – ${shiftWa(x)}.`;
+  const adaTem = d.kapal.filter(x => x.tem), adaLapor = d.kapal.some(x => x.sh.some(s => s.st === 'lapor'));
+  const hasil = 'Secara umum, berdasarkan hasil patroli dan pemantauan yang telah dilaksanakan,';
+  const simpul = d.tem ? `${hasil} terdapat ${d.tem} temuan pada ${adaTem.length} kapal, yaitu ${adaTem.map(x => x.k.nama).join(', ')}.`
+    : adaLapor ? `${hasil} situasi dan kondisi keamanan kapal terpantau aman dan kondusif, dengan nihil temuan.`
+      : 'Sampai laporan ini dibuat, belum ada laporan patroli rutin yang diterima untuk periode tersebut.';
+  const lanjut = [d.tem && 'tindak lanjut temuan', 'pelaksanaan patroli rutin', off.length && 'proses onboard personel pada kapal yang belum terealisasi'].filter(Boolean);
+  const lanjutTeks = lanjut.length > 2 ? `${lanjut.slice(0, -1).join(', ')}, serta ${lanjut.at(-1)}` : lanjut.join(' serta ');
+  return [`Selamat ${salamWa(now)} Capt.`, '',
+    `Mohon izin menyampaikan Laporan Situasi dan Kondisi Pelaksanaan Pengamanan (PAM) NATARU ${nataru(d.tg)} oleh Personel TNI Angkatan Laut periode ${tglPanjang(fromYmd(d.tg))}${d.keys.length === 1 ? ` (${SLOTS[d.keys[0]].label})` : ''}, dengan rincian sebagai berikut:`,
+    ...bagian('I. Kapal yang Telah Menyelesaikan Patroli Rutin', selesai, rinci),
+    ...bagian('II. Kapal yang Belum Menyelesaikan Patroli Rutin', belum, rinci),
+    ...bagian('III. Kapal yang Personel Pengamanannya Belum Onboard', off, x => x.k.nama),
+    '', 'IV. Rekapitulasi Pelaksanaan Pengamanan', '',
+    `* Total nominasi kapal pengamanan: ${n} kapal.`,
+    `* Personel telah onboard: ${persen(n - off.length)}.`,
+    `* Patroli rutin telah selesai: ${persen(selesai.length)}.`,
+    `* Patroli rutin belum selesai: ${persen(belum.length)}.`,
+    `* Personel belum onboard: ${persen(off.length)}.`,
+    `* Total temuan: ${d.tem || 'NIHIL'}.`,
+    '', 'V. Kesimpulan dan Tindak Lanjut', '', simpul, '',
+    `Monitoring dan koordinasi akan terus dilakukan terhadap ${lanjutTeks}.`, '',
+    'Apabila terdapat perkembangan situasi, perubahan kondisi, maupun informasi signifikan lainnya, akan segera kami laporkan pada kesempatan pertama.', '',
+    'Demikian disampaikan. Terima kasih, Capt. 🙏'].join('\n');
 }
 // PDF Laporan Standar (A4 tegak): ringkasan patroli, tabel kapal per kelompok (aktivitas, status tiap shift, temuan, keterangan petugas
 // dan jam lapor), daftar kapal belum onboard, rincian temuan, aktivitas selama shift yang dipilih, dan rekap seluruh tanggal.
