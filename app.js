@@ -2617,12 +2617,13 @@ const shiftWa = x => {
 // Teks WhatsApp: salam, kalimat pembuka, lalu I. selesai patroli, II. belum selesai, III. belum onboard, IV. rekapitulasi,
 // V. kesimpulan. Tiap kapal masuk tepat satu dari kelompok I–III, jadi jumlahnya selalu sama dengan total nominasi.
 // Toleransi onboard dihitung sudah onboard: masuk I bila shift lain yang dipilih sudah dilaporkan, selain itu II.
+// Persentase onboard/belum onboard dari total nominasi; persentase patroli selesai/belum selesai dari kapal onboard saja.
 // Kesimpulan mengikuti data: "aman dan kondusif" hanya ditulis bila ada laporan patroli dan tidak ada temuan.
 // Aktivitas kapal dan rincian temuan tidak ditulis di teks; ada di PDF Laporan Standar.
 function teksWa(d, now = new Date()) {
   const selesai = d.kapal.filter(x => x.sh.some(s => s.st === 'lapor') && !x.sh.some(s => s.st === 'belum'));
   const off = grupStandar(d, 'off'), belum = d.kapal.filter(x => !selesai.includes(x) && !off.includes(x));
-  const n = d.kapal.length, persen = v => `${v} kapal (${(n ? (v / n) * 100 : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%)`;
+  const n = d.kapal.length, onb = n - off.length, persen = (v, dari) => `${v} kapal (${(dari ? (v / dari) * 100 : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%)`;
   const bagian = (judul, xs, baris) => ['', `${judul} (${xs.length} Kapal)`, '', ...(xs.length ? xs.map((x, i) => `${i + 1}. ${baris(x)}`) : ['NIHIL'])];
   const rinci = x => `${x.k.nama} – ${shiftWa(x)}.`;
   const adaTem = d.kapal.filter(x => x.tem), adaLapor = d.kapal.some(x => x.sh.some(s => s.st === 'lapor'));
@@ -2639,10 +2640,10 @@ function teksWa(d, now = new Date()) {
     ...bagian('III. Kapal yang Personel Pengamanannya Belum Onboard', off, x => x.k.nama),
     '', 'IV. Rekapitulasi Pelaksanaan Pengamanan', '',
     `* Total nominasi kapal pengamanan: ${n} kapal.`,
-    `* Personel telah onboard: ${persen(n - off.length)}.`,
-    `* Patroli rutin telah selesai: ${persen(selesai.length)}.`,
-    `* Patroli rutin belum selesai: ${persen(belum.length)}.`,
-    `* Personel belum onboard: ${persen(off.length)}.`,
+    `* Personel telah onboard: ${persen(onb, n)}.`,
+    `* Patroli rutin telah selesai: ${persen(selesai.length, onb)}.`,
+    `* Patroli rutin belum selesai: ${persen(belum.length, onb)}.`,
+    `* Personel belum onboard: ${persen(off.length, n)}.`,
     `* Total temuan: ${d.tem || 'NIHIL'}.`,
     '', 'V. Kesimpulan dan Tindak Lanjut', '', simpul, '',
     `Monitoring dan koordinasi akan terus dilakukan terhadap ${lanjutTeks}.`, '',
