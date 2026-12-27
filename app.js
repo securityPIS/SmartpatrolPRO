@@ -2612,7 +2612,7 @@ function pastikanBerkas(r) {
   ditandai.add(r.id);
   isiSrc(sbS, [r]).then(() => { if (route().r === 'laporan' && bolehRender()) render(); }, e => console.warn('Tautan foto gagal dibuat', e));
 }
-// Laporan yang lolos saringan, dikelompokkan: [{ day, ships: [{ k, reps, s1, s2, tem }] , n, tem, miss }]
+// Laporan yang lolos saringan, dikelompokkan: [{ day, ships: [{ k, reps, s1, s2, tem }] , n, tem, miss, pat }]
 function grupLaporan(f, now) {
   const q = f.q.trim().toLowerCase(), hariIni = ymd(now), sampai = f.sampai > hariIni ? hariIni : f.sampai;
   const cocok = r => (!f.kapal || r.kapalId === f.kapal) && (!f.jenis || r.type === f.jenis)
@@ -2630,8 +2630,15 @@ function grupLaporan(f, now) {
       return { k, reps, s1, s2, miss: s1.miss || s2.miss, tem: reps.reduce((n, r) => n + temuanOf(r), 0), hapus: !KAPAL.some(x => x.id === kid) };
     }).filter(x => (f.status === 'tidak' ? x.miss && !x.hapus && (!f.q.trim() || x.reps.length || x.k.nama.toLowerCase().includes(q)) : x.reps.length))
       .sort((a, b) => a.k.nama.localeCompare(b.k.nama, 'id'));
-    const missN = KAPAL.filter(k => (!f.kapal || k.id === f.kapal) && (shiftLap(per[k.id] || [], d, 'pagi', now, k).miss || shiftLap(per[k.id] || [], d, 'malam', now, k).miss)).length;
-    if (ships.length) out.push({ day: d, ships, n: ships.reduce((a, x) => a + x.reps.length, 0), tem: ships.reduce((a, x) => a + x.tem, 0), miss: missN });
+    // Shift patroli semua kapal di tanggal ini: ok = dilaporkan, miss = terlewat, sisa = belum selesai (belum onboard dan toleransi tidak dihitung).
+    const pat = { ok: 0, miss: 0, sisa: 0 };
+    let missN = 0;
+    KAPAL.filter(k => !f.kapal || k.id === f.kapal).forEach(k => {
+      const ss = KEYS_SHIFT.map(key => shiftLap(per[k.id] || [], d, key, now, k));
+      ss.forEach(x => { if (x.rep) pat.ok++; else if (x.miss) pat.miss++; else if (!x.off) pat.sisa++; });
+      if (ss.some(x => x.miss)) missN++;
+    });
+    if (ships.length) out.push({ day: d, ships, n: ships.reduce((a, x) => a + x.reps.length, 0), tem: ships.reduce((a, x) => a + x.tem, 0), miss: missN, pat });
   }
   return out;
 }
@@ -2695,8 +2702,15 @@ ${n ? `<div class="lp-r" id="lpr-${esc(key)}"${buka ? '' : ' hidden'}>${buka ? x
   const tampil = g.slice((lapHal - 1) * LP_PER, lapHal * LP_PER);
   const dateG = x => {
     const tutup = lapTutup.has(x.day), lbl = dayLabel(fromYmd(x.day));
-    return `<section class="lp-g${tutup ? ' tutup' : ''}"><h2 class="sec"><button type="button" class="lp-tg" id="lpt-${x.day}" data-act="lpTog" data-d="${x.day}" aria-expanded="${!tutup}" aria-controls="lpd-${x.day}">${ic('chevd', 20)}<span>${esc(lbl)}${['Hari ini', 'Kemarin'].includes(lbl) ? ` <small>${esc(tglPanjang(fromYmd(x.day)))}</small>` : ''}</span></button></h2>
-<p class="lp-gs"><span><b>${x.n}</b> laporan</span><span><b>${x.ships.length}</b> kapal</span>${x.tem ? `<span class="tbad"><b>${x.tem}</b> temuan</span>` : ''}${x.miss ? `<span><b>${x.miss}</b> kapal patroli tidak lengkap</span>` : ''}</p>
+    const d = fromYmd(x.day), dekat = ['Hari ini', 'Kemarin'].includes(lbl), p = x.pat, tot = p.ok + p.miss + p.sisa;
+    const ket = x.miss ? `<em class="bad">${x.miss} kapal tidak lengkap</em>` : p.sisa ? '<em>Masih berjalan</em>' : '<em class="ok">Semua lengkap</em>';
+    const angka = (n, l, c = '') => `<span class="lp-n${c}"><b>${n}</b> ${l}</span>`;
+    return `<section class="lp-g${tutup ? ' tutup' : ''}"><h2><button type="button" class="lp-tg" id="lpt-${x.day}" data-act="lpTog" data-d="${x.day}" aria-expanded="${!tutup}" aria-controls="lpd-${x.day}">
+<span class="lp-cal${lbl === 'Hari ini' ? ' kini' : ''}" aria-hidden="true"><i>${esc(d.toLocaleDateString('id-ID', { month: 'short' }))}</i><b>${d.getDate()}</b></span>
+<span class="lp-dt"><b>${esc(dekat ? lbl : d.toLocaleDateString('id-ID', { weekday: 'long' }))}</b> <small>${esc(dekat ? tglPanjang(d) : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }))}</small></span>
+<span class="lp-ns">${angka(x.n, 'laporan')} ${angka(x.ships.length, 'kapal')} ${x.tem ? angka(x.tem, 'temuan', ' bad') : ''}</span>
+${tot ? `<span class="lp-pat"><span><span>Patroli <b>${p.ok}/${tot}</b> shift</span> ${ket}</span><span class="lp-mt" aria-hidden="true"><i class="ok" style="flex-grow:${p.ok}"></i><i class="bad" style="flex-grow:${p.miss}"></i><i style="flex-grow:${p.sisa}"></i></span></span>` : ''}
+${ic('chevd', 22)}</button></h2>
 <div class="lp-ks" id="lpd-${x.day}"${tutup ? ' hidden' : ''}>${tutup ? '' : x.ships.map(sh => shipG(x.day, sh)).join('')}</div></section>`;
   };
   // Nomor halaman: 1 … (sekitar halaman ini) … terakhir.
