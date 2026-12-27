@@ -979,6 +979,9 @@ a.rs:active{transform:scale(.98)}
 /* Penilaian terbaik (dashboard, di bawah Temuan terbuka): medali tanda jasa berpita di atas pita biru oxford */
 .bn{margin-top:28px;--emas:#f2c14e}
 .bn-defs{position:absolute}
+.bn-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.bn-h .sec{margin-top:6px}
+.bn-h .btn{flex:none}
 .bn .sec{margin-bottom:4px}
 .bn-p{margin:0 0 14px;color:var(--muted);font-size:14px}
 .bn-c{margin-bottom:16px;border-radius:14px;overflow:hidden;background:var(--surface);border:1.5px solid var(--line);box-shadow:0 1px 2px rgba(10,22,48,.06),0 10px 24px -12px rgba(10,22,48,.28)}

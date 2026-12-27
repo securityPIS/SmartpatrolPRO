@@ -2286,7 +2286,7 @@ function nilaiHtml(now) {
   pastikanRekap();
   const d = !CLOUD || rekap.rows ? hitungNilai(now) : null;
   const info = d ? 'Seluruh periode, sejak onboard pertama sampai sekarang.' : rekap.err ? esc(rekap.err) : navigator.onLine ? 'Memuat semua laporan dari server…' : 'Perlu sinyal untuk memuat penilaian dari server.';
-  return `<section class="bn" aria-labelledby="bn-h">${MEDALI_DEFS}<h2 class="sec" id="bn-h">Penilaian terbaik</h2><p class="bn-p">${info}</p>
+  return `<section class="bn" aria-labelledby="bn-h">${MEDALI_DEFS}<div class="bn-h"><div><h2 class="sec" id="bn-h">Penilaian terbaik</h2><p class="bn-p">${info}</p></div>${d ? `<button type="button" class="btn sm ghost" data-act="nilaiPdf">${ic('pdf', 18)} Unduh PDF</button>` : ''}</div>
 ${!d ? '' : BEST.map(b => {
     const l = d[b.j].urut, juara = l.filter(x => x.no === 1), lain = l.filter(x => x.no > 1 && x.no <= 3);
     return `<article class="bn-c${l.length ? '' : ' kosong'}"><div class="bn-t">${medali(b.j)}<div class="bn-w"><h3>${b.l}${juara.length > 1 ? ', juara bersama' : ''}</h3>${!l.length ? `<p>Belum cukup data. ${b.kosong}</p>`
@@ -2296,19 +2296,118 @@ ${lain.length ? `<ol class="bn-l">${lain.map(x => `<li>${lencana(x.no)}<span>${e
 <button type="button" class="bn-all" data-act="nilaiSemua" data-j="${b.j}">Lihat semua peringkat${ic('chev', 18)}</button></article>`;
   }).join('')}</section>`;
 }
+// Cara menghitung, dipakai di lembar peringkat dan PDF (di PDF tanda <b> dibuang).
+function caraNilai(j) {
+  const N = NILAI, pt = j === 'petugas';
+  return [...(j === 'reporting' ? [
+    `Skor = dokumen dibagi jumlah operasi (Loading, Discharge, Bunkering). <b>Skor 100 berarti ${N.penuhRep} dokumen per operasi:</b> sounding Sebelum dan Sesudah, ditambah 2 dokumen lain.`,
+    'Yang dihitung: sounding yang ditautkan ke operasinya, Letter of Protest, dan dokumen lain. Semua bernilai sama, dan dokumen kembar dihitung sekali.',
+    `Nilai ditarik sedikit ke rata-rata semua kapal, setara ${N.tarikOps} operasi, supaya satu operasi saja tidak langsung menang.`,
+  ] : [
+    `<b>Patroli, ${N.patroli} poin:</b> shift yang dilaporkan dibagi ${pt ? 'jatah pribadi. Jatah = shift wajib kapal dibagi jumlah petugasnya. Shift yang dilaporkan berdua dihitung setengah untuk masing-masing. Melapor melebihi jatah tetap dihitung 100%.' : 'shift wajib kapal itu sendiri, jadi lama onboard tidak menguntungkan atau merugikan.'}`,
+    `<b>Sounding, ${N.sounding} poin:</b> operasi yang punya laporan sounding Sesudah dibagi operasi yang dinilai${pt ? ' di kapalnya (nilai tim)' : ''}. Operasi tanpa sounding baru dinilai 24 jam setelah selesai.`,
+    `<b>Bonus dokumen, paling banyak +${N.bonus}:</b> ${N.perDok} poin untuk tiap 1 dokumen per operasi (Letter of Protest dan dokumen lain${pt ? ' yang ia kirim sendiri' : ''}). Dokumen kembar dihitung sekali.`,
+    'Nilai ditarik sedikit ke rata-rata semua kapal, supaya data yang masih sedikit tidak langsung 100%. Yang belum punya operasi mendapat nilai sounding rata-rata.',
+  ]), 'Jumlah temuan dan koreksi laporan tidak memengaruhi nilai.', 'Bila seri, urutannya: dokumen terbanyak, shift dilaporkan, lalu shift wajib.'];
+}
 function nilaiSheet(j) {
-  const d = hitungNilai(), b = BEST.find(x => x.j === j), { urut, belum } = d[j], N = NILAI;
-  const cara = j === 'reporting' ? `<li>Skor = dokumen dibagi jumlah operasi (Loading, Discharge, Bunkering). <b>Skor 100 berarti ${N.penuhRep} dokumen per operasi:</b> sounding Sebelum dan Sesudah, ditambah 2 dokumen lain.</li>
-<li>Yang dihitung: sounding yang ditautkan ke operasinya, Letter of Protest, dan dokumen lain. Semua bernilai sama, dan dokumen kembar dihitung sekali.</li>
-<li>Nilai ditarik sedikit ke rata-rata semua kapal, setara ${N.tarikOps} operasi, supaya satu operasi saja tidak langsung menang.</li>`
-    : `<li><b>Patroli, ${N.patroli} poin:</b> shift yang dilaporkan dibagi ${j === 'petugas' ? 'jatah pribadi. Jatah = shift wajib kapal dibagi jumlah petugasnya. Shift yang dilaporkan berdua dihitung setengah untuk masing-masing. Melapor melebihi jatah tetap dihitung 100%.' : 'shift wajib kapal itu sendiri, jadi lama onboard tidak menguntungkan atau merugikan.'}</li>
-<li><b>Sounding, ${N.sounding} poin:</b> operasi yang punya laporan sounding Sesudah dibagi operasi yang dinilai${j === 'petugas' ? ' di kapalnya (nilai tim)' : ''}. Operasi tanpa sounding baru dinilai 24 jam setelah selesai.</li>
-<li><b>Bonus dokumen, paling banyak +${N.bonus}:</b> ${N.perDok} poin untuk tiap 1 dokumen per operasi (Letter of Protest dan dokumen lain${j === 'petugas' ? ' yang ia kirim sendiri' : ''}). Dokumen kembar dihitung sekali.</li>
-<li>Nilai ditarik sedikit ke rata-rata semua kapal, supaya data yang masih sedikit tidak langsung 100%. Yang belum punya operasi mendapat nilai sounding rata-rata.</li>`;
+  const d = hitungNilai(), b = BEST.find(x => x.j === j), { urut, belum } = d[j];
   pgSheet(`<div class="bn-sh">${medali(j)}<div class="sheet-h"><b>${b.l}</b><small>Seluruh periode, semua yang ikut peringkat</small></div></div>
-<details class="bn-d"><summary>Cara menghitung</summary><ul>${cara}<li>Jumlah temuan dan koreksi laporan tidak memengaruhi nilai.</li><li>Bila seri, urutannya: dokumen terbanyak, shift dilaporkan, lalu shift wajib.</li></ul></details>
+<details class="bn-d"><summary>Cara menghitung</summary><ul>${caraNilai(j).map(t => `<li>${t}</li>`).join('')}</ul></details>
 ${urut.length ? `<ol class="bn-a">${urut.map(x => `<li>${lencana(x.no)}<div><b>${esc(x.nama)}</b>${b.sub(x) ? `<span>${esc(b.sub(x))}</span>` : ''}<p>${b.rinci(x).map(([k, l, n, ket]) => `<small title="${l}: ${n}">${bnIk(k)}<span class="sr">${l}: </span>${j === 'reporting' ? `${n} ${{ sdg: 'sounding', lop: 'LoP', dok: 'dokumen lain' }[k]}` : ket}</small>`).join('')}</p></div><b class="bn-s">${angkaId(b.skor(x))}</b></li>`).join('')}</ol>` : `<p class="empty">Belum cukup data. ${b.kosong}</p>`}
 ${belum.length ? `<details class="bn-d"><summary>Belum cukup data (${belum.length})</summary><p class="muted">${b.kosong}</p><ul>${belum.map(x => `<li>${esc(x.nama)}: ${b.kurang(x)}</li>`).join('')}</ul></details>` : ''}`);
+}
+
+// Medali sebagai PNG untuk PDF (jsPDF tidak bisa memakai SVG). Gagal digambar: PDF tetap dibuat tanpa medali.
+async function medaliPng(j) {
+  try {
+    const defs = MEDALI_DEFS.match(/<defs>[\s\S]*<\/defs>/)[0], svg = medali(j).replace(/^<svg[^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" width="384" height="520" viewBox="0 0 96 130">${defs}`);
+    const im = await loadSrc(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`), c = document.createElement('canvas');
+    c.width = 384; c.height = 520; c.getContext('2d').drawImage(im, 0, 0, 384, 520);
+    return c.toDataURL('image/png');
+  } catch (e) { console.warn('Medali PDF tidak bisa digambar', e); return null; }
+}
+const loadSrc = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('Gambar tidak bisa dimuat')); im.src = src; });
+// PDF penilaian untuk dicetak (A4 tegak): ketiga penilaian, tiap penilaian mulai di halaman baru. Isinya juara, semua yang ikut
+// peringkat beserta rincian poinnya, yang belum cukup data, dan cara menghitung.
+async function pdfNilai() {
+  const [{ jsPDF, autoTable }, logo, ada, ...gbr] = await Promise.all([muatPdf(), muatLogoPdf(), rekapSiap(), ...BEST.map(b => medaliPng(b.j))]), now = new Date();
+  if (!ada) throw new Error(rekap.err || 'Laporan belum termuat dari server. Periksa sinyal lalu coba lagi.');
+  const D = hitungNilai(now), doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  const NAVY = [11, 31, 75], INK = [10, 22, 48], MUTED = [78, 92, 116], LINE = [214, 220, 230], S2 = [242, 244, 248], N = NILAI;
+  const MEDAL = [[242, 193, 78], [195, 204, 217], [214, 150, 102]];
+  const tulis = (s, x, y, uk, warna, tebal, o) => { doc.setFont('helvetica', tebal ? 'bold' : 'normal'); doc.setFontSize(uk); doc.setTextColor(...warna); doc.text(Array.isArray(s) ? s : pdfT(s), x, y, o); };
+  const potong = (s, uk, lebar, tebal) => { doc.setFont('helvetica', tebal ? 'bold' : 'normal'); doc.setFontSize(uk); return doc.splitTextToSize(pdfT(s), lebar); };
+  // Sisa halaman tidak cukup: lanjut di halaman baru.
+  const ruang = (y, perlu) => { if (y + perlu <= H - 14) return y; doc.addPage(); return 18; };
+  const tglP = d => d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), periode = `${tglP(fromYmd(hitungRekap(now).awal))} – ${tglP(now)}`;
+  const gaya = { theme: 'grid', rowPageBreak: 'avoid', margin: { left: M, right: M, top: 16, bottom: 14 }, styles: { fontSize: 8.8, cellPadding: { top: 1.15, bottom: 1.15, left: 1.6, right: 1.6 }, valign: 'middle', lineColor: LINE, lineWidth: 0.2, textColor: INK, overflow: 'linebreak' },
+    headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.2, halign: 'center' }, alternateRowStyles: { fillColor: [249, 250, 252] } };
+  const kepala = (t, o = {}) => ({ content: t, ...o }), kiri = { styles: { halign: 'left' } };
+  BEST.forEach((b, i) => {
+    if (i) doc.addPage();
+    const { urut, belum } = D[b.j], juara = urut.filter(x => x.no === 1), rep = b.j === 'reporting', pt = b.j === 'petugas';
+    // Kop
+    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 30, 'F');
+    tulis('SMARTPATROL OPR · PENILAIAN TERBAIK', M, 10, 8.5, [127, 178, 255], 1); tulis(b.l, M, 19, 18, [255, 255, 255], 1);
+    if (logo) doc.addImage(logo, 'PNG', W - M - 11 * LOGO_PDF.rasio, 5, 11 * LOGO_PDF.rasio, 11, 'logo', LOGO_PDF.kompresi);
+    tulis(`Periode ${periode}`, M, 25.5, 9.5, [200, 214, 240]); tulis(`Dibuat ${tglP(now)} ${hm(now)} ${tz()}`, W - M, 25.5, 8.5, [200, 214, 240], 0, { align: 'right' });
+    // Juara: medali, nama, dan skor (lebih dari satu bila juara bersama)
+    const isi = juara.map(x => ({ x, nama: potong(x.nama, 17, W - 2 * M - 66, 1), sub: b.sub(x) })), tinggi = isi.map(z => z.nama.length * 6.6 + (z.sub ? 5 : 0) + 3), jml = tinggi.reduce((a, v) => a + v, 0);
+    const y0 = 36, t = Math.max(30, 12 + jml);
+    doc.setFillColor(...S2); doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(M, y0, W - 2 * M, t, 3, 3, 'FD');
+    if (gbr[i]) doc.addImage(gbr[i], 'PNG', M + 7, y0 + 0.5, 20.5, 20.5 * (130 / 96), `medali-${b.j}`, 'FAST');
+    tulis(!juara.length ? 'Belum ada juara' : juara.length > 1 ? 'Juara bersama' : 'Juara', M + 36, y0 + 8.5, 9.5, [150, 100, 10], 1);
+    if (!juara.length) tulis(potong(`Belum cukup data. ${b.kosong}`, 10, W - 2 * M - 42), M + 36, y0 + 16, 10, MUTED);
+    let yj = y0 + 16;
+    isi.forEach((z, n) => {
+      tulis(z.nama, M + 36, yj, 17, INK, 1); if (z.sub) tulis(z.sub, M + 36, yj + z.nama.length * 6.6 - 1, 10, MUTED);
+      tulis(angkaId(b.skor(z.x)), W - M - 5, yj + 1, 24, NAVY, 1, { align: 'right' }); yj += tinggi[n];
+    });
+    let y = y0 + t + 8;
+    // Semua peringkat
+    const garis = (a, c) => (c ? `${angkaPas(a)} / ${c}` : '-');
+    if (urut.length) { tulis(`Semua peringkat (${urut.length} ${pt ? 'petugas' : 'kapal'})`, M, y, 12, INK, 1); y += 2.5; }
+    const tengah = { halign: 'center' }, tebal = { halign: 'center', fontStyle: 'bold' };
+    if (urut.length) autoTable(doc, { ...gaya, startY: y,
+      head: rep ? [[kepala('No'), kepala('Kapal', kiri), 'Operasi', 'Sounding', 'Letter of Protest', 'Dokumen lain', 'Total dokumen', 'Skor']]
+        : [[kepala('No', { rowSpan: 2 }), kepala(pt ? 'Petugas' : 'Kapal', { rowSpan: 2, ...kiri }), kepala(pt ? 'Kapal' : 'Jenis', { rowSpan: 2, ...kiri }), kepala(`Patroli (${N.patroli})`, { colSpan: 2 }), kepala(`Sounding (${N.sounding})`, { colSpan: 2 }), kepala(`Bonus (${N.bonus})`, { colSpan: 2 }), kepala('Skor', { rowSpan: 2 })],
+          [pt ? 'Shift / jatah' : 'Shift / wajib', 'Poin', 'Ada / operasi', 'Poin', 'Dokumen', 'Poin']],
+      body: urut.map(x => (rep ? [x.no, pdfT(x.nama), x.ops, x.dok - x.dokB, x.lop, x.dokB - x.lop, x.dok, angkaId(b.skor(x))]
+        : [x.no, pdfT(x.nama), pdfT(b.sub(x) || '-'), garis(x.lapor, pt ? x.jatah : x.wajib), angkaId(x.pPat), garis(x.ses, x.opsN), angkaId(x.pSdg), pt ? x.dok : x.dokB, angkaId(x.bonus), angkaId(b.skor(x))])),
+      columnStyles: rep ? { 0: { ...tebal, cellWidth: 13 }, 1: { fontStyle: 'bold' }, 2: tengah, 3: tengah, 4: tengah, 5: tengah, 6: tengah, 7: { ...tebal, cellWidth: 18, fontSize: 10.5 } }
+        : { 0: { ...tebal, cellWidth: 11 }, 1: { fontStyle: 'bold' }, 2: { cellWidth: 28 }, 3: { ...tengah, cellWidth: 19 }, 4: { ...tengah, cellWidth: 12 }, 5: { ...tengah, cellWidth: 19 }, 6: { ...tengah, cellWidth: 12 }, 7: { ...tengah, cellWidth: 17 }, 8: { ...tengah, cellWidth: 12 }, 9: { ...tebal, cellWidth: 15, fontSize: 10.5 } },
+      // Peringkat 1 sampai 3: angka di atas bulatan emas, perak, perunggu.
+      willDrawCell: c => { const no = c.section === 'body' && c.column.index === 0 && c.row.raw[0]; if (no && no <= 3) c.cell.text = ['']; },
+      didDrawCell: c => {
+        const no = c.section === 'body' && c.column.index === 0 && c.row.raw[0]; if (!no || no > 3) return;
+        const x = c.cell.x + c.cell.width / 2, yy = c.cell.y + c.cell.height / 2;
+        doc.setFillColor(...MEDAL[no - 1]); doc.circle(x, yy, 2.5, 'F'); tulis(String(no), x, yy + 1.1, 8.8, INK, 1, { align: 'center' });
+      } });
+    if (urut.length) y = doc.lastAutoTable.finalY + 8;
+    // Belum cukup data: tetap ditulis supaya semua kapal/petugas ada di dokumen ini.
+    if (belum.length) {
+      y = ruang(y, 30);
+      tulis(`Belum cukup data (${belum.length} ${pt ? 'petugas' : 'kapal'})`, M, y, 12, INK, 1); tulis(b.kosong, M, y + 5, 9, MUTED);
+      autoTable(doc, { ...gaya, startY: y + 7.5, headStyles: { ...gaya.headStyles, fillColor: S2, textColor: INK, halign: 'left' }, head: [[pt ? 'Petugas' : 'Kapal', ...(pt ? ['Kapal'] : []), 'Data sampai sekarang']],
+        body: belum.map(x => [pdfT(x.nama), ...(pt ? [pdfT(b.sub(x) || '-')] : []), pdfT(b.kurang(x))]), columnStyles: { 0: { fontStyle: 'bold', cellWidth: 70 } } });
+      y = doc.lastAutoTable.finalY + 8;
+    }
+    // Cara menghitung
+    const cara = caraNilai(b.j).map(c => potong(c.replace(/<\/?b>/g, ''), 8.6, W - 2 * M - 8));
+    y = ruang(y, 6 + cara.reduce((a, c) => a + c.length * 3.7 + 1.2, 0));
+    tulis('Cara menghitung', M, y, 12, INK, 1); y += 6;
+    cara.forEach(c => { doc.setFillColor(...NAVY); doc.circle(M + 1, y - 1.1, 0.7, 'F'); tulis(c, M + 5, y, 8.6, INK); y += c.length * 3.7 + 1.2; });
+  });
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) { doc.setPage(p); tulis('Dihitung otomatis dari laporan petugas di SmartPatrol OPR', M, H - 7, 8, MUTED); tulis(`Halaman ${p} dari ${total}`, W - M, H - 7, 8, MUTED, 0, { align: 'right' }); }
+  return { blob: doc.output('blob'), nama: `penilaian-terbaik_${ymd(now)}.pdf` };
+}
+async function unduhNilaiPdf(btn) {
+  const label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Menyiapkan PDF…';
+  try { const h = await pdfNilai(); unduhBlob(h.blob, h.nama); toast('PDF penilaian diunduh'); }
+  catch (e) { console.warn('PDF penilaian gagal dibuat', e); toast(String(e?.message || e).slice(0, 160)); }
+  finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
 }
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
@@ -4274,6 +4373,7 @@ const ACT = {
   menu: openMenu,
   closeMenu: () => $('#menu').close(),
   nilaiSemua: el => nilaiSheet(el.dataset.j),
+  nilaiPdf: el => unduhNilaiPdf(el),
   sambung: () => { sambungErr = ''; bukaSambung(); },
   sambungKirim,
   onbBuka: () => onbSheet(),
