@@ -11,7 +11,10 @@ alter table public.kapal
   add column if not exists offboard_status text check (offboard_status in ('menunggu', 'kembali', 'setuju')),
   add column if not exists offboard_id text, -- laporan exit clearance yang berlaku untuk masa jaga terakhir
   -- Masa jaga sebelumnya (terlama dulu): [{ mulaiJaga, mulaiJagaAt, mulaiJagaOleh, lokasiJaga, selesaiJagaAt }].
-  add column if not exists masa_jaga jsonb not null default '[]';
+  add column if not exists masa_jaga jsonb not null default '[]',
+  -- Toggle Mulai offboard (supervisor): petugas baru bisa mengisi exit clearance bila true. Dijaga di aplikasi, bukan di sini:
+  -- exit clearance yang diisi tanpa sinyal tetap diterima walau toggle-nya baru saja dimatikan.
+  add column if not exists offboard_buka boolean not null default false;
 
 -- Pengaman sebelum disimpan. Petugas tidak bisa menyetujui sendiri: kiriman petugas selalu menjadi 'menunggu' (atau 'batal'), dan
 -- exit clearance yang sudah disetujui tidak bisa ia ubah. Kiriman yang tidak berlaku diabaikan tanpa galat, supaya antrean
@@ -97,7 +100,7 @@ begin
   if old.offboard_status = 'setuju' and new.mulai_jaga_at is not null then
     new.masa_jaga := old.masa_jaga || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('mulaiJaga', old.mulai_jaga, 'mulaiJagaAt', old.mulai_jaga_at,
       'mulaiJagaOleh', old.mulai_jaga_oleh, 'lokasiJaga', old.lokasi_jaga, 'selesaiJagaAt', old.selesai_jaga_at)));
-    new.selesai_jaga_at := null; new.offboard_status := null; new.offboard_id := null;
+    new.selesai_jaga_at := null; new.offboard_status := null; new.offboard_id := null; new.offboard_buka := false;
   else
     new.mulai_jaga := old.mulai_jaga; new.mulai_jaga_at := old.mulai_jaga_at; new.mulai_jaga_oleh := old.mulai_jaga_oleh; new.lokasi_jaga := old.lokasi_jaga;
   end if;
@@ -141,7 +144,7 @@ begin
     where id = p_kapal returning * into k;
   end if;
   return jsonb_build_object('mulai_jaga', k.mulai_jaga, 'mulai_jaga_at', k.mulai_jaga_at, 'mulai_jaga_oleh', k.mulai_jaga_oleh, 'lokasi_jaga', k.lokasi_jaga,
-    'selesai_jaga_at', k.selesai_jaga_at, 'offboard_status', k.offboard_status, 'masa_jaga', k.masa_jaga);
+    'selesai_jaga_at', k.selesai_jaga_at, 'offboard_status', k.offboard_status, 'masa_jaga', k.masa_jaga, 'offboard_buka', k.offboard_buka);
 end
 $$;
 revoke execute on function public.mulai_onboard(text, date, timestamptz, text) from public, anon;
