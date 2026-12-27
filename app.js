@@ -2169,6 +2169,7 @@ const NILAI = {
   tarikKapal: 4, tarikPetugas: 2, tarikOps: 2, // shift / operasi bernilai rata-rata armada yang ditambahkan
   minKapal: 10, minPetugas: 5, // syarat ikut peringkat: shift wajib kapal, jatah shift petugas
   tungguSdg: 24 * 3600e3, // operasi tanpa sounding baru dinilai setelah selesai selama ini
+  penuhRep: 4, // Best Reporting: dokumen per operasi untuk skor 100 (sounding Sebelum dan Sesudah + 2 dokumen lain)
 };
 // Dokumen unik: jenis + nomor (atau tanggal bila tanpa nomor) + aktivitas yang sama dihitung sekali, untuk pengirim pertama.
 // Sounding hanya tahap Sebelum/Sesudah yang ditautkan ke operasi, satu per tahap.
@@ -2188,7 +2189,7 @@ function hitungNilai(now = new Date()) {
   const N = NILAI, rows = barisRekap(), hariIni = ymd(now), bagi = (a, b) => (b ? a / b : 0);
   const cache = {}, timBulan = (kid, m) => (cache[m] ??= tugasBulan(m))[kid] || [];
   const P = new Map(PETUGAS.map(p => [p.id, { id: p.id, nama: namaP(p), kapal: new Set(), jatah: 0, lapor: 0, ops: 0, opsN: 0, ses: 0, dok: 0 }]));
-  const K = new Map(KAPAL.filter(k => k.mulaiJaga).map(k => [k.id, { id: k.id, nama: k.nama, k, wajib: 0, lapor: 0, ops: 0, opsN: 0, ses: 0, dok: 0, dokB: 0 }]));
+  const K = new Map(KAPAL.filter(k => k.mulaiJaga).map(k => [k.id, { id: k.id, nama: k.nama, k, wajib: 0, lapor: 0, ops: 0, opsN: 0, ses: 0, dok: 0, dokB: 0, lop: 0 }]));
   // Patroli: shift wajib yang sudah selesai. Satu shift dilaporkan beberapa petugas = nilainya dibagi rata.
   const lapor = new Map();
   rows.filter(x => x.type === 'rutin').forEach(x => { const k = `${x.kapalId}|${x.day}|${x.key}`; lapor.set(k, (lapor.get(k) || new Set()).add(x.pid)); });
@@ -2209,18 +2210,19 @@ function hitungNilai(now = new Date()) {
     const k = K.get(o.kapalId); k.ops++; k.opsN += n; k.ses += s;
     tim.forEach(pid => { const p = P.get(pid); if (p) { p.ops += 1 / tim.length; p.opsN += n; p.ses += s; } });
   });
-  dok.forEach(x => { const k = K.get(x.kapalId), b = x.type !== 'sounding'; k.dok++; if (b) { k.dokB++; const p = P.get(x.pid); if (p) p.dok++; } });
+  dok.forEach(x => { const k = K.get(x.kapalId), b = x.type !== 'sounding'; k.dok++; if (x.type === 'lop') k.lop++; if (b) { k.dokB++; const p = P.get(x.pid); if (p) p.dok++; } });
   const ks = [...K.values()], jml = f => ks.reduce((a, x) => a + x[f], 0);
   const rP = bagi(jml('lapor'), jml('wajib')), rS = bagi(jml('ses'), jml('opsN')), rD = bagi(jml('dok'), jml('ops'));
   const skor = (x, lap, wjb, tarik, d) => {
     x.bonus = Math.min(N.bonus, (N.perDok * d) / Math.max(1, x.ops));
-    x.skor = (N.patroli * (lap + tarik * rP)) / (wjb + tarik) + (N.sounding * (x.ses + N.tarikOps * rS)) / (x.opsN + N.tarikOps) + x.bonus;
+    x.pPat = (N.patroli * (lap + tarik * rP)) / (wjb + tarik); x.pSdg = (N.sounding * (x.ses + N.tarikOps * rS)) / (x.opsN + N.tarikOps);
+    x.skor = x.pPat + x.pSdg + x.bonus;
   };
-  ks.forEach(x => { skor(x, x.lapor, x.wajib, N.tarikKapal, x.dokB); x.indeks = (x.dok + N.tarikOps * rD) / (x.ops + N.tarikOps); });
+  ks.forEach(x => { skor(x, x.lapor, x.wajib, N.tarikKapal, x.dokB); x.indeks = (x.dok + N.tarikOps * rD) / (x.ops + N.tarikOps); x.skorRep = Math.min(100, (x.indeks / N.penuhRep) * 100); });
   const ps = [...P.values()].filter(p => p.jatah > 0);
   // Jatah dibulatkan ke bawah: 9 shift berdua = 4, supaya petugas yang kebagian 4 shift tidak dirugikan.
   ps.forEach(p => { p.jatahAsli = p.jatah; p.jatah = Math.floor(p.jatah + 1e-6); skor(p, Math.min(p.lapor, p.jatah), p.jatah, N.tarikPetugas, p.dok); });
-  // Urut skor (1 desimal, 2 untuk indeks), lalu penentu seri: dokumen, shift dilaporkan, shift wajib. Masih sama = peringkat bersama.
+  // Urut skor (Best Reporting: indeks = dokumen per operasi sebelum dibatasi 100), lalu penentu seri: dokumen, shift dilaporkan, shift wajib. Masih sama = peringkat bersama.
   const urut = (arr, ikut, kunci) => {
     const l = arr.filter(ikut).map(x => ({ ...x, kunci: kunci(x).map(v => Math.round(v * 100) / 100) }));
     const beda = (a, b) => { const i = a.kunci.findIndex((v, j) => v !== b.kunci[j]); return i < 0 ? 0 : b.kunci[i] - a.kunci[i]; };
@@ -2237,40 +2239,75 @@ function hitungNilai(now = new Date()) {
 }
 const angkaId = (n, d = 1) => n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 const angkaPas = n => n.toLocaleString('id-ID', { maximumFractionDigits: 1 });
-const ketNilai = (x, shift, dok) => [shift, x.opsN ? `${x.ses} dari ${x.opsN} sounding` : 'belum ada operasi dinilai', x.bonus ? `bonus +${angkaPas(x.bonus)} dari ${dok} dokumen` : ''].filter(Boolean).join(' ∙ ');
+// Gambar medali: pita dan warna lencana berbeda tiap penghargaan, lambangnya pet perwira, kapal tanker, dan dokumen bersegel.
+// Gradien dipakai bersama (MEDALI_DEFS, sekali di bagian Penilaian).
+const MEDALI_DEFS = `<svg width="0" height="0" class="bn-defs" aria-hidden="true"><defs>
+${[['emas', '#fff3c4', '#f2c14e', '#a86a12'], ['perak', '#ffffff', '#c3ccd9', '#74829a'], ['perunggu', '#ffe0c2', '#d08a54', '#7d4318']].map(([n, x, y, z]) => `<linearGradient id="md-${n}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${x}"/><stop offset=".45" stop-color="${y}"/><stop offset="1" stop-color="${z}"/></linearGradient>`).join('')}
+${[['petugas', '#3f7be0', '#143a86'], ['kapal', '#1fa3a8', '#075a63'], ['reporting', '#c9483d', '#7a1c20']].map(([n, x, y]) => `<radialGradient id="ml-${n}" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="${x}"/><stop offset="1" stop-color="${y}"/></radialGradient>`).join('')}
+</defs></svg>`;
+const MEDALI = {
+  petugas: { pita: ['#1f56b5', '#ffffff', '#f2c14e'], g: `<path d="M27 81c0-10 9-15.500 21-15.500S69 71 69 81c0 3-3 5-6 6H33c-3-1-6-3-6-6Z" fill="#fff"/><path d="M27 81c2-7 10-9 21-9s19 2 21 9c0 3-3 5-6 6H33c-3-1-6-3-6-6Z" fill="#dbe4f3"/><path d="M33 86c9-2.500 21-2.500 30 0l1 7c-10-2.600-22-2.600-32 0Z" fill="#0b1f4b"/><path d="M32 92.500c10-2.800 22-2.800 32 0-1 6-8 9.500-16 9.500s-15-3.500-16-9.500Z" fill="#081633"/><path d="M34 95.500c8-2 20-2 28 0" fill="none" stroke="#f2c14e" stroke-width="1.600" stroke-linecap="round"/><path d="m48 75.500 2.200 4.300 4.800.7-3.500 3.300.9 4.700-4.400-2.300-4.400 2.300.9-4.700-3.500-3.300 4.800-.7Z" fill="url(#md-emas)" stroke="#a86a12" stroke-width=".5"/>` },
+  kapal: { pita: ['#0b7c86', '#ffffff', '#0b1f4b'], g: `<path d="M57 72h8v12h-8z" fill="#f2c14e"/><path d="M57 72h8v3.500h-8z" fill="#0b1f4b"/><path d="M51 76h9v10h-9z" fill="#fff"/><path d="M53 78.500h5M53 81.500h5" stroke="#0b7c86" stroke-width="1.500"/><path d="M29 83h19v3H29z" fill="#dbe4f3"/><path d="M33 83v-5M39 83v-6M45 83v-5" stroke="#fff" stroke-width="1.800" stroke-linecap="round"/><path d="M24 86h47l-5 12H31Z" fill="#e8502a"/><path d="M24 86h47l-1.200 3H25.800Z" fill="#fff"/><path d="M23 99c4-3 7-3 10.500 0s7 3 10.500 0 7-3 10.500 0 7 3 10.500 0 5-2.500 8-1" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/><path d="M31 105c3.500-2.500 6-2.500 9 0s6 2.500 9 0 6-2.500 9 0 4 2 7 .5" fill="none" stroke="#9fe3e6" stroke-width="1.800" stroke-linecap="round"/>` },
+  reporting: { pita: ['#b3362f', '#ffffff', '#b3362f'], g: `<path d="M36 67h17l9 9v28H36z" fill="#fff"/><path d="M53 67v9h9Z" fill="#c8d3e6"/><path d="M41 77h8M41 83h15M41 89h12" stroke="#7f8fae" stroke-width="2.200" stroke-linecap="round"/><path d="m55 99-2.500 9 5.500-2.500 5.500 2.500-2.500-9Z" fill="#0b1f4b"/><circle cx="58" cy="96" r="7.500" fill="url(#md-emas)" stroke="#a86a12" stroke-width=".7"/><path d="m54.700 96.200 2.300 2.300 4.300-4.600" fill="none" stroke="#5e3806" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>` },
+};
+const GERIGI = Array.from({ length: 48 }, (_, i) => { const a = (i * Math.PI) / 24, r = i % 2 ? 36.5 : 40; return `${(48 + r * Math.cos(a)).toFixed(1)},${(87 + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
+function medali(j) {
+  const { pita: [a, b, c], g } = MEDALI[j];
+  return `<svg class="bn-m" viewBox="0 0 96 130" aria-hidden="true"><g><path d="M22 0h52L60 46H36Z" fill="${a}"/><path d="M31 0h8l5 46h-4.500ZM57 0h8l-8.500 46H52Z" fill="${b}"/><path d="M44 0h8l-1.500 46h-5Z" fill="${c}"/><path d="M36 41h24v5H36z" fill="url(#md-emas)"/>
+<polygon points="${GERIGI}" fill="url(#md-emas)"/><circle cx="48" cy="87" r="33.500" fill="none" stroke="#8a5510" stroke-opacity=".45"/><circle cx="48" cy="87" r="30" fill="url(#ml-${j})" stroke="#fff3c4" stroke-width="1.500"/><svg x="18" y="57" width="60" height="60" viewBox="14 53 68 68">${g}</svg></g></svg>`;
+}
+// Medali kecil bernomor untuk peringkat 1 sampai 3; peringkat sesudahnya cukup angka.
+const lencana = no => (no > 3 ? `<i class="bn-no">${no}</i>` : `<svg class="bn-r" viewBox="0 0 32 40" role="img" aria-label="Peringkat ${no}"><path d="M7 0h8l4 15h-7Z" fill="#1f56b5"/><path d="M25 0h-8l-4 15h7Z" fill="#b3362f"/><circle cx="16" cy="25" r="14" fill="url(#md-${['emas', 'perak', 'perunggu'][no - 1]})"/><circle cx="16" cy="25" r="10.500" fill="none" stroke="#0a1630" stroke-opacity=".28"/><text x="16" y="30.500" text-anchor="middle">${no}</text></svg>`);
+// Ikon dua warna untuk rincian skor.
+const BN_IK = {
+  pat: '<path class="f" d="M12 2.500 20 5.500v6c0 5-3.400 8.400-8 10-4.600-1.600-8-5-8-10v-6Z"/><path d="m8.300 12 2.600 2.600 4.900-5.300"/>',
+  sdg: '<path class="f" d="M12 2.500c3.800 4.600 6.500 7.900 6.500 11.500a6.500 6.500 0 0 1-13 0c0-3.600 2.700-6.900 6.500-11.500Z"/><path d="M8.700 14.200c1.100-1 2.200-1 3.300 0s2.200 1 3.300 0"/>',
+  dok: '<path class="f" d="M6 2.500h8.500L19 7v14.500H6Z"/><path d="M9.500 10h6M9.500 13.500h6M9.500 17h3.500"/>',
+  lop: '<path class="f" d="M3.500 5.500h17v13h-17Z"/><path d="m4.500 7 7.500 6 7.500-6"/>',
+};
+const bnIk = k => `<svg class="bn-ik bn-${k}" viewBox="0 0 24 24" aria-hidden="true">${BN_IK[k]}</svg>`;
+// Rincian skor: [ikon, nama, angka, keterangan, porsi garis 0 sampai 1]
+const rincian = (x, shift, dok) => [
+  ['pat', 'Patroli', angkaId(x.pPat), shift, x.pPat / NILAI.patroli],
+  ['sdg', 'Sounding', angkaId(x.pSdg), x.opsN ? `${x.ses} dari ${x.opsN} operasi` : 'belum ada operasi', x.pSdg / NILAI.sounding],
+  ['dok', 'Bonus', `+${angkaId(x.bonus)}`, `${dok} dokumen`, x.bonus / NILAI.bonus],
+];
 const BEST = [
-  { j: 'petugas', l: 'Best Petugas', ikon: 'user', satuan: 'skor', nilai: x => angkaId(x.skor), sub: x => [...x.kapal].join(', '), ket: x => ketNilai(x, `${angkaPas(x.lapor)} shift dilaporkan (jatah ${x.jatah})`, x.dok),
+  { j: 'petugas', l: 'Best Petugas', skor: x => x.skor, sub: x => [...x.kapal].join(', '), rinci: x => rincian(x, `${angkaPas(x.lapor)} shift, jatah ${x.jatah}`, x.dok),
     kosong: `Petugas ikut peringkat setelah jatahnya ${NILAI.minPetugas} shift wajib.`, kurang: x => `jatah ${x.jatah} shift` },
-  { j: 'kapal', l: 'Best Kapal', ikon: 'anchor', satuan: 'skor', nilai: x => angkaId(x.skor), sub: () => '', ket: x => ketNilai(x, `${x.lapor} dari ${x.wajib} shift`, x.dokB),
+  { j: 'kapal', l: 'Best Kapal', skor: x => x.skor, sub: x => x.k.jenis || '', rinci: x => rincian(x, `${x.lapor} dari ${x.wajib} shift`, x.dokB),
     kosong: `Kapal ikut peringkat setelah ${NILAI.minKapal} shift wajib (sekitar 5 hari onboard).`, kurang: x => `${x.wajib} shift wajib` },
-  { j: 'reporting', l: 'Best Reporting', ikon: 'doc', satuan: 'indeks', nilai: x => angkaId(x.indeks, 2), sub: () => '', ket: x => `${x.dok} dokumen dari ${x.ops} operasi`,
+  { j: 'reporting', l: 'Best Reporting', skor: x => x.skorRep, sub: x => `${x.dok} dokumen dari ${x.ops} operasi`,
+    rinci: x => [['sdg', 'Sounding', x.dok - x.dokB, 'laporan', (x.dok - x.dokB) / x.dok], ['lop', 'LoP', x.lop, 'Letter of Protest', x.lop / x.dok], ['dok', 'Lainnya', x.dokB - x.lop, 'dokumen lain', (x.dokB - x.lop) / x.dok]],
     kosong: `Kapal ikut peringkat setelah ${NILAI.minKapal} shift wajib, 1 operasi, dan 1 dokumen.`, kurang: x => `${x.wajib} shift wajib, ${x.ops} operasi, ${x.dok} dokumen` },
 ];
+const rinciHtml = r => `<dl class="bn-g">${r.map(([k, l, n, ket, p]) => `<div class="bn-${k}"><dt>${bnIk(k)}${l}</dt><dd><b>${n}</b><span class="bn-bar"><i style="width:${Math.round(Math.min(1, p) * 100)}%"></i></span><small>${ket}</small></dd></div>`).join('')}</dl>`;
 function nilaiHtml(now) {
   pastikanRekap();
   const d = !CLOUD || rekap.rows ? hitungNilai(now) : null;
   const info = d ? 'Seluruh periode, sejak onboard pertama sampai sekarang.' : rekap.err ? esc(rekap.err) : navigator.onLine ? 'Memuat semua laporan dari server…' : 'Perlu sinyal untuk memuat penilaian dari server.';
-  return `<section class="bn" aria-labelledby="bn-h"><h2 class="sec" id="bn-h">Penilaian terbaik</h2><p class="bn-p">${info}</p>
+  return `<section class="bn" aria-labelledby="bn-h">${MEDALI_DEFS}<h2 class="sec" id="bn-h">Penilaian terbaik</h2><p class="bn-p">${info}</p>
 ${!d ? '' : BEST.map(b => {
     const l = d[b.j].urut, juara = l.filter(x => x.no === 1), lain = l.filter(x => x.no > 1 && x.no <= 3);
-    return `<article class="bn-c"><h3>${ic(b.ikon, 18)}${b.l}</h3>${!l.length ? `<p class="muted">Belum cukup data. ${b.kosong}</p>` : `${juara.length > 1 ? '<span class="pill ok">Juara bersama</span>' : ''}
-${juara.map(x => `<div class="bn-1"><div><b>${esc(x.nama)}</b>${b.sub(x) ? `<span>${esc(b.sub(x))}</span>` : ''}<small>${b.ket(x)}</small></div><p class="bn-n"><b>${b.nilai(x)}</b><small>${b.satuan}</small></p></div>`).join('')}
-${lain.length ? `<ol class="bn-l">${lain.map(x => `<li><i>${x.no}</i><span>${esc(x.nama)}</span><b>${b.nilai(x)}</b></li>`).join('')}</ol>` : ''}`}
-<button type="button" class="link" data-act="nilaiSemua" data-j="${b.j}">Lihat semua peringkat</button></article>`;
+    return `<article class="bn-c${l.length ? '' : ' kosong'}"><div class="bn-t">${medali(b.j)}<div class="bn-w"><h3>${b.l}${juara.length > 1 ? ', juara bersama' : ''}</h3>${!l.length ? `<p>Belum cukup data. ${b.kosong}</p>`
+      : juara.map(x => `<div class="bn-1"><div><b>${esc(x.nama)}</b>${b.sub(x) ? `<span>${esc(b.sub(x))}</span>` : ''}</div><p class="bn-n"><b>${angkaId(b.skor(x))}</b><small>skor</small></p></div>`).join('')}</div></div>
+${juara.length === 1 ? rinciHtml(b.rinci(juara[0])) : ''}
+${lain.length ? `<ol class="bn-l">${lain.map(x => `<li>${lencana(x.no)}<span>${esc(x.nama)}</span><b>${angkaId(b.skor(x))}</b></li>`).join('')}</ol>` : ''}
+<button type="button" class="bn-all" data-act="nilaiSemua" data-j="${b.j}">Lihat semua peringkat${ic('chev', 18)}</button></article>`;
   }).join('')}</section>`;
 }
 function nilaiSheet(j) {
   const d = hitungNilai(), b = BEST.find(x => x.j === j), { urut, belum } = d[j], N = NILAI;
-  const cara = j === 'reporting' ? `<li>Dokumen dibagi jumlah operasi (Loading, Discharge, Bunkering), jadi kapal yang lebih sering beroperasi tidak otomatis menang.</li>
-<li>Yang dihitung: sounding Sebelum dan Sesudah yang ditautkan ke operasinya, Letter of Protest, dan dokumen lain. Semua bernilai sama.</li>
-<li>Dokumen kembar dihitung sekali.</li><li>Nilai ditarik sedikit ke rata-rata semua kapal, setara ${N.tarikOps} operasi, supaya satu operasi saja tidak langsung menang.</li>`
+  const cara = j === 'reporting' ? `<li>Skor = dokumen dibagi jumlah operasi (Loading, Discharge, Bunkering). <b>Skor 100 berarti ${N.penuhRep} dokumen per operasi:</b> sounding Sebelum dan Sesudah, ditambah 2 dokumen lain.</li>
+<li>Yang dihitung: sounding yang ditautkan ke operasinya, Letter of Protest, dan dokumen lain. Semua bernilai sama, dan dokumen kembar dihitung sekali.</li>
+<li>Nilai ditarik sedikit ke rata-rata semua kapal, setara ${N.tarikOps} operasi, supaya satu operasi saja tidak langsung menang.</li>`
     : `<li><b>Patroli, ${N.patroli} poin:</b> shift yang dilaporkan dibagi ${j === 'petugas' ? 'jatah pribadi. Jatah = shift wajib kapal dibagi jumlah petugasnya. Shift yang dilaporkan berdua dihitung setengah untuk masing-masing. Melapor melebihi jatah tetap dihitung 100%.' : 'shift wajib kapal itu sendiri, jadi lama onboard tidak menguntungkan atau merugikan.'}</li>
 <li><b>Sounding, ${N.sounding} poin:</b> operasi yang punya laporan sounding Sesudah dibagi operasi yang dinilai${j === 'petugas' ? ' di kapalnya (nilai tim)' : ''}. Operasi tanpa sounding baru dinilai 24 jam setelah selesai.</li>
 <li><b>Bonus dokumen, paling banyak +${N.bonus}:</b> ${N.perDok} poin untuk tiap 1 dokumen per operasi (Letter of Protest dan dokumen lain${j === 'petugas' ? ' yang ia kirim sendiri' : ''}). Dokumen kembar dihitung sekali.</li>
 <li>Nilai ditarik sedikit ke rata-rata semua kapal, supaya data yang masih sedikit tidak langsung 100%. Yang belum punya operasi mendapat nilai sounding rata-rata.</li>`;
-  pgSheet(`<div class="sheet-h"><b>${b.l}</b><small>Seluruh periode, semua yang ikut peringkat</small></div>
+  pgSheet(`<div class="bn-sh">${medali(j)}<div class="sheet-h"><b>${b.l}</b><small>Seluruh periode, semua yang ikut peringkat</small></div></div>
 <details class="bn-d"><summary>Cara menghitung</summary><ul>${cara}<li>Jumlah temuan dan koreksi laporan tidak memengaruhi nilai.</li><li>Bila seri, urutannya: dokumen terbanyak, shift dilaporkan, lalu shift wajib.</li></ul></details>
-${urut.length ? `<ol class="bn-a">${urut.map(x => `<li><i>${x.no}</i><div><b>${esc(x.nama)}</b>${b.sub(x) ? `<span>${esc(b.sub(x))}</span>` : ''}<small>${b.ket(x)}</small></div><b class="bn-s">${b.nilai(x)}</b></li>`).join('')}</ol>` : `<p class="empty">Belum cukup data. ${b.kosong}</p>`}
+${urut.length ? `<ol class="bn-a">${urut.map(x => `<li>${lencana(x.no)}<div><b>${esc(x.nama)}</b>${b.sub(x) ? `<span>${esc(b.sub(x))}</span>` : ''}<p>${b.rinci(x).map(([k, l, n, ket]) => `<small title="${l}: ${n}">${bnIk(k)}<span class="sr">${l}: </span>${j === 'reporting' ? `${n} ${{ sdg: 'sounding', lop: 'LoP', dok: 'dokumen lain' }[k]}` : ket}</small>`).join('')}</p></div><b class="bn-s">${angkaId(b.skor(x))}</b></li>`).join('')}</ol>` : `<p class="empty">Belum cukup data. ${b.kosong}</p>`}
 ${belum.length ? `<details class="bn-d"><summary>Belum cukup data (${belum.length})</summary><p class="muted">${b.kosong}</p><ul>${belum.map(x => `<li>${esc(x.nama)}: ${b.kurang(x)}</li>`).join('')}</ul></details>` : ''}`);
 }
 
