@@ -151,10 +151,10 @@ const CARGO = [{ k: 'muatan', l: 'Jenis muatan', t: 'sel', o: MUATAN, req: 1 }, 
 // Selesai Loading/Discharge: nomor segel dan foto boleh dikosongkan.
 const CARGO_END = [{ k: 'segel', l: 'Nomor segel (sesudah)', hint: 'Opsional' }, { k: 'fsegel', l: 'Foto segel', t: 'photo' }, { k: 'stop', l: 'Ada penghentian sementara?', t: 'yn', req: 1 }, { k: 'stopAlasan', l: 'Alasan dan jam penghentian', req: 1, show: d => d.stop === 'ya' }];
 const GERAK = [{ k: 'pandu', l: 'Pandu naik', t: 'yn' }, { k: 'tug', l: 'Jumlah kapal tunda', t: 'num' }];
-// Sandar dan STS termasuk Loading/Discharge/Bunkering: dicatat sebagai posisi kapal saat kondisi itu dimulai.
+// Sandar, STS, dan SBM (Single Buoy Mooring) termasuk Loading/Discharge/Bunkering: dicatat sebagai posisi kapal saat kondisi itu dimulai.
 // Foto saat selesai wajib, kecuali jenis yang menandai fotoOpt / fotoSOpt.
 const fotoSWajib = A => !A.fotoOpt && !A.fotoSOpt;
-const POSISI = [{ k: 'posisi', l: 'Posisi kapal', t: 'chips', o: ['Sandar di dermaga', 'STS'], req: 1 }, { k: 'mitra', l: 'Nama kapal mitra (STS)', req: 1, show: d => d.posisi === 'STS' }];
+const POSISI = [{ k: 'posisi', l: 'Posisi kapal', t: 'chips', o: ['Sandar di dermaga', 'STS', 'SBM'], req: 1 }, { k: 'mitra', l: 'Nama kapal mitra (STS)', req: 1, show: d => d.posisi === 'STS' }];
 // Selesai Loading/Discharge/Bunkering: petugas menjawab apakah dokumen sounding sudah ada.
 // Sudah = halaman Laporan sounding langsung dibuka. Belum = pengingat di Beranda (lihat sdgTunggu) sampai tombol Sudah ditekan.
 const SDG_AKT = ['loading', 'discharge', 'bunker'];
