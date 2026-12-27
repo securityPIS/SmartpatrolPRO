@@ -779,13 +779,18 @@ a.rs:active{transform:scale(.98)}
 .lp-gs .tbad b{color:var(--bad)}
 .lp-ks{display:flex;flex-direction:column;gap:10px}
 .lp-k{background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
-.lp-kh{display:flex;align-items:center;gap:12px;padding:12px 14px;color:inherit;text-decoration:none;background:var(--surface2);transition:background-color 150ms ease}
+.lp-kt{display:flex;background:var(--surface2)}
+.lp-kh{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 14px;color:inherit;text-decoration:none;transition:background-color 150ms ease}
 .lp-kh .rt b{font:800 19px/1.15 var(--head)}
-.lp-kh>.ic:last-child{color:var(--muted);flex:none}
+.lp-kb{flex:none;width:56px;display:grid;place-items:center;border:0;border-left:1px solid var(--line);background:none;color:var(--muted);cursor:pointer;transition:background-color 150ms ease}
+.lp-kb:focus-visible{outline-offset:-3px}
+.lp-kb .ic{transition:transform 180ms var(--ease-out)}
+.lp-k.buka .lp-kb .ic{transform:rotate(180deg)}
+@media(hover:hover) and (pointer:fine){.lp-kb:hover{background:color-mix(in srgb,var(--surface2) 70%,var(--line));color:var(--ink)}}
 .lp-kh .pill{font-size:13px;padding:5px 8px}
 @media(hover:hover) and (pointer:fine){.lp-kh:hover{background:color-mix(in srgb,var(--surface2) 70%,var(--line))}.lp-kh:hover .rt b{text-decoration:underline;text-underline-offset:3px}}
 .lp-kh:active{transform:scale(.995)}
-.lp-r{display:flex;flex-direction:column}
+.lp-r:not([hidden]){display:flex;flex-direction:column}
 .lp-r .row{min-height:60px;padding-left:22px}
 .lp-r .row:first-child{border-top:1px solid var(--line)}
 .lp-r .ri{width:36px;height:36px;background:var(--surface2);color:var(--ink)}
@@ -798,7 +803,6 @@ a.rs:active{transform:scale(.98)}
 @media(max-width:640px){
   .lp-kh{flex-wrap:wrap}
   .lp-kh .pills{order:3;width:100%;justify-content:flex-start;padding-left:54px}
-  .lp-kh>.ic:last-child{margin-left:auto}
   .lp-fs{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lp-fl:last-child{grid-column:1/-1}
   .lp-r .row{padding-left:14px}

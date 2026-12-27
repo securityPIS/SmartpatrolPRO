@@ -2559,6 +2559,7 @@ const LP_PRESET = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['b
 let lapF = null, lapHal = 1; // lapHal = halaman daftar (10 tanggal per halaman)
 const LP_PER = 10;
 const lapTutup = new Set(); // tanggal yang dilipat (collapse) di daftar
+const lapKapal = new Set(); // '<tanggal>/<kapal>' yang daftar laporannya dibuka; bawaan tertutup
 const lapFilter = () => (lapF ??= { dari: geserHari(ymd(new Date()), -6), sampai: ymd(new Date()), kapal: '', jenis: '', status: '', q: '', preset: '7' });
 // Kapal yang sudah dihapus tetap bisa dilihat laporannya.
 const kapalLap = kid => KAPAL.find(k => k.id === kid) || { id: kid, nama: 'Kapal dihapus', jenis: '' };
@@ -2658,9 +2659,9 @@ function durasiKondisi(f, now = new Date()) {
 // saat halaman dirender ulang). Judul menampilkan saringan yang aktif; aksi = tombol yang sebaris dengan judul.
 let lapSaring = false;
 const lpSaring = (ringkas, aksi, isi) => `<section class="lp-pnl${lapSaring ? ' buka' : ''}"><div class="lp-bar"><button type="button" class="lp-ph" id="lpp-saring" data-act="lpSaring" aria-expanded="${lapSaring}" aria-controls="lpb-saring">${ic('chevd', 20)}<span class="lp-pt">Saringan</span><small>${ringkas}</small></button><div class="pg-tools">${aksi}</div></div><div id="lpb-saring"${lapSaring ? '' : ' hidden'}>${lapSaring ? isi : ''}</div></section>`;
-// Tab di kolom kiri halaman Laporan: durasi aktivitas atau daftar laporan. Tetap terpilih selama aplikasi terbuka.
+// Tab di kolom kiri halaman Laporan: daftar laporan (bawaan) atau durasi aktivitas. Tetap terpilih selama aplikasi terbuka.
 let lapTab = 'laporan';
-const LP_TAB = [['durasi', 'Durasi'], ['laporan', 'Laporan']];
+const LP_TAB = [['laporan', 'Laporan'], ['durasi', 'Durasi']];
 const lpTabs = () => `<div class="lp-tab" role="group" aria-label="Isi halaman">${LP_TAB.map(([k, l]) => `<button type="button" id="lptab-${k}" data-act="lpTab" data-k="${k}" aria-pressed="${k === lapTab}">${l}</button>`).join('')}</div>`;
 const lpMuat = f => `<div class="emptyst">${ic('refresh', 32)}<b>Memuat laporan…</b><p>Mengambil laporan ${esc(tgl(fromYmd(f.dari)))} sampai ${esc(tgl(fromYmd(f.sampai)))} dari server.</p></div>`;
 function durasiTabel(f) {
@@ -2684,9 +2685,9 @@ function vLaporan(tanggal, kid, sub, id) {
     f.jenis && JENIS_LAP.find(([k]) => k === f.jenis)?.[1], f.status && STATUS_LAP.find(([k]) => k === f.status)?.[1], f.q && `"${f.q}"`].filter(Boolean).map(esc).join(' ∙ ');
   const pill = (x, l) => `<span class="pill ${x.cls}" title="${l}: ${esc(x.t)}">${l} ∙ ${esc(x.t)}</span>`;
   const shipG = (d, x) => {
-    const href = `#/laporan/${d}/${encodeURIComponent(x.k.id)}`;
-    return `<section class="lp-k"><a class="lp-kh" href="${href}" title="Lihat detail ${esc(x.k.nama)} pada ${esc(tgl(fromYmd(d)))}"><span class="ri">${ic('anchor')}</span><span class="rt"><b>${esc(x.k.nama)}</b><small>${x.k.jenis ? `${esc(x.k.jenis)} ∙ ` : ''}${x.reps.length} laporan</small></span><span class="pills">${pill(x.s1, SLOTS.pagi.label)}${pill(x.s2, SLOTS.malam.label)}${x.tem ? `<span class="pill bad">${x.tem} temuan</span>` : ''}</span>${ic('chev', 18)}</a>
-${x.reps.length ? `<div class="lp-r">${x.reps.map(r => itemRow(r, `${href}/detail/`)).join('')}</div>` : ''}</section>`;
+    const href = `#/laporan/${d}/${encodeURIComponent(x.k.id)}`, key = `${d}/${x.k.id}`, buka = lapKapal.has(key), n = x.reps.length;
+    return `<section class="lp-k${buka ? ' buka' : ''}"><div class="lp-kt"><a class="lp-kh" href="${href}" title="Lihat detail ${esc(x.k.nama)} pada ${esc(tgl(fromYmd(d)))}"><span class="ri">${ic('anchor')}</span><span class="rt"><b>${esc(x.k.nama)}</b><small>${x.k.jenis ? `${esc(x.k.jenis)} ∙ ` : ''}${x.reps.length} laporan</small></span><span class="pills">${pill(x.s1, SLOTS.pagi.label)}${pill(x.s2, SLOTS.malam.label)}${x.tem ? `<span class="pill bad">${x.tem} temuan</span>` : ''}</span></a>${n ? `<button type="button" class="lp-kb" id="lpk-${esc(key)}" data-act="lpKapal" data-k="${esc(key)}" aria-expanded="${buka}" aria-controls="lpr-${esc(key)}" aria-label="${n} laporan ${esc(x.k.nama)}" title="${buka ? 'Tutup' : 'Buka'} daftar laporan">${ic('chevd', 22)}</button>` : ''}</div>
+${n ? `<div class="lp-r" id="lpr-${esc(key)}"${buka ? '' : ' hidden'}>${buka ? x.reps.map(r => itemRow(r, `${href}/detail/`)).join('') : ''}</div>` : ''}</section>`;
   };
   // Paginasi: 10 tanggal per halaman. Tiap tanggal bisa dilipat/dibuka.
   const nHal = Math.max(1, Math.ceil(g.length / LP_PER));
@@ -2710,7 +2711,7 @@ ${x.reps.length ? `<div class="lp-r">${x.reps.map(r => itemRow(r, `${href}/detai
   const aksi = `${f.kapal || f.jenis || f.status || f.q ? `<button type="button" class="btn sm ghost" data-act="lpReset">${ic('x', 18)} Hapus saringan</button>` : ''}<button type="button" class="btn sm ghost" data-act="lpCsv"${reps.length ? '' : ' disabled'}>${ic('load', 18)} Unduh CSV</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="standar" title="Kirim laporan satu atau kedua shift ke grup WhatsApp">${ic('chat', 18)} Laporan Standar</button><button type="button" class="btn sm wa" data-act="waBuka" data-f="domker" title="Kirim Laporan Voyage semua kapal ke grup WhatsApp">${ic('chat', 18)} FORMAT DOMKER</button><button type="button" class="btn sm primary" data-act="lpPdf"${reps.length ? '' : ' disabled'} title="PDF berisi semua laporan ${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))} sesuai saringan">${ic('doc', 18)} Unduh PDF</button>`;
   return {
     wide: true, cls: 'dash pg', title: 'Laporan', sub: 'Supervisor', right: supRight('laporan'),
-    body: `<section class="pg-h"><div><p class="eyebrow">${ic('doc', 16)} Semua tanggal</p><h1>Laporan</h1><p>Semua laporan kapal per tanggal. Klik kapal untuk melihat detailnya pada tanggal itu, atau klik laporan untuk membuka isinya.</p></div></section>
+    body: `<section class="pg-h"><div><p class="eyebrow">${ic('doc', 16)} Semua tanggal</p><h1>Laporan</h1><p>Semua laporan kapal per tanggal. Klik kapal untuk melihat detailnya pada tanggal itu, atau klik panah di kanannya untuk membuka daftar laporannya.</p></div></section>
 ${lpSaring(ringkas, aksi, `<form class="lp-f" data-form="lp" role="search" aria-label="Saring laporan">
 <div class="lp-pre" role="group" aria-label="Rentang cepat">${LP_PRESET.map(([k, l]) => `<button type="button" class="chip" data-act="lpPreset" data-p="${k}" aria-pressed="${k === aktif}">${l}</button>`).join('')}</div>
 <div class="lp-fs">
@@ -4973,6 +4974,7 @@ const ACT = {
   lpTab: el => { lapTab = el.dataset.k; render(); },
   lpHal: el => { lapHal = Math.max(1, +el.dataset.n); render(); $('.lp-body')?.scrollIntoView({ block: 'start' }); },
   lpTog: el => { const d = el.dataset.d; if (lapTutup.has(d)) lapTutup.delete(d); else lapTutup.add(d); render(); },
+  lpKapal: el => { const k = el.dataset.k; if (lapKapal.has(k)) lapKapal.delete(k); else lapKapal.add(k); render(); },
   // Buka/tutup semua tanggal di halaman yang sedang tampil.
   lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'tutup' ? lapTutup.add(b.dataset.d) : lapTutup.delete(b.dataset.d))); render(); },
   lpPdf: el => unduhPdf(el),
