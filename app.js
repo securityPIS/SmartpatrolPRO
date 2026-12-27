@@ -2188,7 +2188,7 @@ function dokumenUnik(rows, ops) {
 function hitungNilai(now = new Date()) {
   const N = NILAI, rows = barisRekap(), hariIni = ymd(now), bagi = (a, b) => (b ? a / b : 0);
   const cache = {}, timBulan = (kid, m) => (cache[m] ??= tugasBulan(m))[kid] || [];
-  const P = new Map(PETUGAS.map(p => [p.id, { id: p.id, nama: namaP(p), kapal: new Set(), jatah: 0, lapor: 0, ops: 0, opsN: 0, ses: 0, dok: 0 }]));
+  const P = new Map(PETUGAS.map(p => [p.id, { id: p.id, nama: namaP(p), kapal: new Set(), jatah: 0, lapor: 0, missed: 0, ops: 0, opsN: 0, ses: 0, dok: 0 }]));
   const K = new Map(KAPAL.filter(k => k.mulaiJaga).map(k => [k.id, { id: k.id, nama: k.nama, k, wajib: 0, lapor: 0, ops: 0, opsN: 0, ses: 0, dok: 0, dokB: 0, lop: 0 }]));
   // Patroli: shift wajib yang sudah selesai. Satu shift dilaporkan beberapa petugas = nilainya dibagi rata.
   const lapor = new Map();
@@ -2198,7 +2198,7 @@ function hitungNilai(now = new Date()) {
       const si = slotInfo(key, d); if (now < si.end || !wajibShift(x.k, si)) return;
       const oleh = lapor.get(`${x.id}|${d}|${key}`), tim = timBulan(x.id, d.slice(0, 7));
       x.wajib++; if (oleh) x.lapor++;
-      tim.forEach(pid => { const p = P.get(pid); if (p) { p.jatah += 1 / tim.length; p.kapal.add(x.nama); } });
+      tim.forEach(pid => { const p = P.get(pid); if (p) { p.jatah += 1 / tim.length; p.kapal.add(x.nama); if (!oleh) p.missed++; } });
       oleh?.forEach(pid => { const p = P.get(pid); if (p) p.lapor += 1 / oleh.size; });
     });
   });
@@ -2220,8 +2220,9 @@ function hitungNilai(now = new Date()) {
   };
   ks.forEach(x => { skor(x, x.lapor, x.wajib, N.tarikKapal, x.dokB); x.indeks = (x.dok + N.tarikOps * rD) / (x.ops + N.tarikOps); x.skorRep = Math.min(100, (x.indeks / N.penuhRep) * 100); });
   const ps = [...P.values()].filter(p => p.jatah > 0);
-  // Jatah dibulatkan ke bawah: 9 shift berdua = 4, supaya petugas yang kebagian 4 shift tidak dirugikan.
-  ps.forEach(p => { p.jatahAsli = p.jatah; p.jatah = Math.floor(p.jatah + 1e-6); skor(p, Math.min(p.lapor, p.jatah), p.jatah, N.tarikPetugas, p.dok); });
+  // Jatah dibulatkan ke bawah hanya bila tidak ada shift missed: 9 shift berdua = 4, supaya petugas yang kebagian 4 shift tidak
+  // dirugikan. Bila ada missed, jatah tidak dibulatkan (11 shift = 5,5), supaya shift missed selalu mengurangi nilai.
+  ps.forEach(p => { p.jatahAsli = p.jatah; if (!p.missed) p.jatah = Math.floor(p.jatah + 1e-6); skor(p, Math.min(p.lapor, p.jatah), p.jatah, N.tarikPetugas, p.dok); });
   // Urut skor (Best Reporting: indeks = dokumen per operasi sebelum dibatasi 100), lalu penentu seri: dokumen, shift dilaporkan, shift wajib. Masih sama = peringkat bersama.
   const urut = (arr, ikut, kunci) => {
     const l = arr.filter(ikut).map(x => ({ ...x, kunci: kunci(x).map(v => Math.round(v * 100) / 100) }));
@@ -2273,9 +2274,9 @@ const rincian = (x, shift, dok) => [
   ['dok', 'Bonus', `+${angkaId(x.bonus)}`, `${dok} dokumen`, x.bonus / NILAI.bonus],
 ];
 const BEST = [
-  { j: 'petugas', l: 'Best Petugas', skor: x => x.skor, sub: x => [...x.kapal].join(', '), rinci: x => rincian(x, `${angkaPas(x.lapor)} shift, jatah ${x.jatah}`, x.dok),
-    kosong: `Petugas ikut peringkat setelah jatahnya ${NILAI.minPetugas} shift wajib.`, kurang: x => `jatah ${x.jatah} shift` },
-  { j: 'kapal', l: 'Best Kapal', skor: x => x.skor, sub: x => x.k.jenis || '', rinci: x => rincian(x, `${x.lapor} dari ${x.wajib} shift`, x.dokB),
+  { j: 'petugas', l: 'Best Petugas', skor: x => x.skor, sub: x => [...x.kapal].join(', '), rinci: x => rincian(x, `${angkaPas(x.lapor)} shift, jatah ${angkaPas(x.jatah)}`, x.dok),
+    kosong: `Petugas ikut peringkat setelah jatahnya ${NILAI.minPetugas} shift wajib.`, kurang: x => `jatah ${angkaPas(x.jatah)} shift` },
+  { j: 'kapal', l: 'Best Kapal', skor: x => x.skor, sub: x => x.k.jenis || '', rinci: x => rincian(x, `${x.lapor} dari ${x.wajib} shift${x.wajib > x.lapor ? `, ${x.wajib - x.lapor} missed` : ''}`, x.dokB),
     kosong: `Kapal ikut peringkat setelah ${NILAI.minKapal} shift wajib (sekitar 5 hari onboard).`, kurang: x => `${x.wajib} shift wajib` },
   { j: 'reporting', l: 'Best Reporting', skor: x => x.skorRep, sub: x => `${x.dok} dokumen dari ${x.ops} operasi`,
     rinci: x => [['sdg', 'Sounding', x.dok - x.dokB, 'laporan', (x.dok - x.dokB) / x.dok], ['lop', 'LoP', x.lop, 'Letter of Protest', x.lop / x.dok], ['dok', 'Lainnya', x.dokB - x.lop, 'dokumen lain', (x.dokB - x.lop) / x.dok]],
@@ -2304,7 +2305,7 @@ function caraNilai(j) {
     'Yang dihitung: sounding yang ditautkan ke operasinya, Letter of Protest, dan dokumen lain. Semua bernilai sama, dan dokumen kembar dihitung sekali.',
     `Nilai ditarik sedikit ke rata-rata semua kapal, setara ${N.tarikOps} operasi, supaya satu operasi saja tidak langsung menang.`,
   ] : [
-    `<b>Patroli, ${N.patroli} poin:</b> shift yang dilaporkan dibagi ${pt ? 'jatah pribadi. Jatah = shift wajib kapal dibagi jumlah petugasnya. Shift yang dilaporkan berdua dihitung setengah untuk masing-masing. Melapor melebihi jatah tetap dihitung 100%.' : 'shift wajib kapal itu sendiri, jadi lama onboard tidak menguntungkan atau merugikan.'}`,
+    `<b>Patroli, ${N.patroli} poin:</b> shift yang dilaporkan dibagi ${pt ? 'jatah pribadi. Jatah = shift wajib kapal dibagi jumlah petugasnya. Shift yang dilaporkan berdua dihitung setengah untuk masing-masing. Melapor melebihi jatah tetap dihitung 100%.' : 'shift wajib kapal itu sendiri.'} Shift yang terlewat (missed) mengurangi nilai.`,
     `<b>Sounding, ${N.sounding} poin:</b> operasi yang punya laporan sounding Sesudah dibagi operasi yang dinilai${pt ? ' di kapalnya (nilai tim)' : ''}. Operasi tanpa sounding baru dinilai 24 jam setelah selesai.`,
     `<b>Bonus dokumen, paling banyak +${N.bonus}:</b> ${N.perDok} poin untuk tiap 1 dokumen per operasi (Letter of Protest dan dokumen lain${pt ? ' yang ia kirim sendiri' : ''}). Dokumen kembar dihitung sekali.`,
     'Nilai ditarik sedikit ke rata-rata semua kapal, supaya data yang masih sedikit tidak langsung 100%. Yang belum punya operasi mendapat nilai sounding rata-rata.',
@@ -2366,7 +2367,7 @@ async function pdfNilai() {
     });
     let y = y0 + t + 8;
     // Semua peringkat
-    const garis = (a, c) => (c ? `${angkaPas(a)} / ${c}` : '-');
+    const garis = (a, c) => (c ? `${angkaPas(a)} / ${angkaPas(c)}` : '-');
     if (urut.length) { tulis(`Semua peringkat (${urut.length} ${pt ? 'petugas' : 'kapal'})`, M, y, 12, INK, 1); y += 2.5; }
     const tengah = { halign: 'center' }, tebal = { halign: 'center', fontStyle: 'bold' };
     if (urut.length) autoTable(doc, { ...gaya, startY: y,
