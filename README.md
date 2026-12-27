@@ -104,6 +104,16 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Mode server: jam dari supervisor disimpan di kolom `mulai_jaga_at` lewat `simpan_kapal` yang sudah ada (tidak perlu migrasi baru).
 - Mode prototipe: kapal contoh punya start onboard (tanggal + jam, sebagian di jam Shift 2) beberapa hari lalu, kecuali MT Embun Pagi, MT Lembayung, MT Samudra Biru, dan MT Wiratama (belum onboard, tanpa data contoh).
 
+## Offboard dan exit clearance
+- Offboard berlaku **per kapal**. Alur: petugas mengisi **exit clearance** (tombol **Offboard** di bawah Beranda) → **Menunggu verifikasi** → supervisor memeriksa di halaman **Offboard** → **Disetujui**, atau **Perlu diperbaiki** (dikembalikan ke petugas, hanya barang yang tidak sesuai yang diisi ulang).
+- Isian petugas: tanggal dan jam offboard, lokasi, lalu tiap barang: **Dikembalikan**, **Rusak**, atau **Hilang**. Foto bukti wajib untuk Dikembalikan dan Rusak (bila barangnya ditandai foto wajib); keterangan wajib untuk Rusak dan Hilang. Bisa diisi tanpa sinyal.
+- **Ceklist barang** diatur supervisor di halaman Offboard: nama, tiap petugas atau satu untuk kapal, jumlah, foto wajib atau tidak. Bawaan: Helm dan ID card, tiap petugas. Exit clearance yang sudah dikirim menyimpan daftarnya sendiri, jadi tidak ikut berubah.
+- Supervisor menandai tiap barang **Sesuai** atau **Tidak sesuai** (dengan catatan), bisa mengoreksi jam offboard, lalu **Setujui offboard** (hanya bila semua Sesuai) atau **Kembalikan ke petugas**. Setelah disetujui: **Unduh bukti serah terima** (PDF) dan **Batalkan persetujuan**.
+- **Sejak jam offboard kapal tidak wajib lapor**, juga selama menunggu verifikasi. Shift yang sedang berjalan pada jam itu dan sesudahnya bertulisan **Sudah offboard**: tidak dihitung missed dan tidak menurunkan Penilaian terbaik. Shift yang selesai sebelum jam offboard tetap wajib. Laporan yang sudah dikirim tetap dihitung.
+- Setelah exit clearance dikirim, formulir petugas terkunci (koreksi laporan lama tetap bisa). Selama belum disetujui, petugas bisa **Batalkan offboard**: kapal kembali onboard dan shift sejak jam offboard wajib lagi.
+- Kapal yang sudah offboard belum bisa dijaga lagi lewat aplikasi (belum ada onboard kedua).
+- Mode server: exit clearance = baris `laporan` berjenis `offboard`. **Migrasi `20261227000000_offboard.sql` harus dipasang sebelum versi ini tayang**; tanpa migrasi, server menolak exit clearance dan antrean laporan di HP petugas itu ikut tertahan. Migrasi juga menjaga agar petugas tidak bisa menyetujui sendiri, dan menyalin jam serta status ke `kapal.selesai_jaga_at` dan `kapal.offboard_status`. Ceklist ada di `pengaturan`, kunci `ceklist_offboard`.
+
 ## Data petugas (supervisor)
 
 - Halaman **Data petugas** berisi kolom: No, Nama, Pangkat, NRP, No HP, Tempat/tgl lahir, No KTP, Ukuran wearpack, Ukuran sepatu, Satuan, dan Kapal (penugasan bulan berjalan). Bisa tambah, ubah, hapus, dan cari.
