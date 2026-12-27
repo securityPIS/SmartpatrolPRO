@@ -111,7 +111,10 @@ Buka http://localhost:5173. Di HP, buka alamat IP komputer ini (satu jaringan Wi
 - Supervisor menandai tiap barang **Sesuai** atau **Tidak sesuai** (dengan catatan), bisa mengoreksi jam offboard, lalu **Setujui offboard** (hanya bila semua Sesuai) atau **Kembalikan ke petugas**. Setelah disetujui: **Unduh bukti serah terima** (PDF) dan **Batalkan persetujuan**.
 - **Sejak jam offboard kapal tidak wajib lapor**, juga selama menunggu verifikasi. Shift yang sedang berjalan pada jam itu dan sesudahnya bertulisan **Sudah offboard**: tidak dihitung missed dan tidak menurunkan Penilaian terbaik. Shift yang selesai sebelum jam offboard tetap wajib. Laporan yang sudah dikirim tetap dihitung.
 - Setelah exit clearance dikirim, formulir petugas terkunci (koreksi laporan lama tetap bisa). Selama belum disetujui, petugas bisa **Batalkan offboard**: kapal kembali onboard dan shift sejak jam offboard wajib lagi.
-- Kapal yang sudah offboard belum bisa dijaga lagi lewat aplikasi (belum ada onboard kedua).
+- **Dijaga lagi**: setelah offboard disetujui, kapal bisa mulai masa jaga baru. Petugas menekan **Mulai onboard lagi** di Beranda, atau supervisor mengisi tanggal dan jam onboard baru di Data kapal (harus setelah jam offboard).
+  - Masa jaga lama tetap tersimpan dan tetap dihitung di rekap dan penilaian; jeda di antaranya bertulisan "Sudah offboard" dan tidak wajib lapor. Data kapal menampilkan "masa jaga ke-N", tampilan kapal menampilkan "Dijaga sebelumnya".
+  - Aktivitas yang masih berjalan saat offboard dianggap berakhir pada jam offboard; masa jaga baru mulai tanpa aktivitas. Persetujuan exit clearance masa jaga lama tidak bisa dibatalkan lagi.
+  - Mode server: masa jaga sebelumnya ada di kolom `kapal.masa_jaga` (diisi trigger `kapal_masa_baru`).
 - Mode server: exit clearance = baris `laporan` berjenis `offboard`. **Migrasi `20261227000000_offboard.sql` harus dipasang sebelum versi ini tayang**; tanpa migrasi, server menolak exit clearance dan antrean laporan di HP petugas itu ikut tertahan. Migrasi juga menjaga agar petugas tidak bisa menyetujui sendiri, dan menyalin jam serta status ke `kapal.selesai_jaga_at` dan `kapal.offboard_status`. Ceklist ada di `pengaturan`, kunci `ceklist_offboard`.
 
 ## Data petugas (supervisor)
