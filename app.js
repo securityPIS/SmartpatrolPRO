@@ -2558,7 +2558,7 @@ const STATUS_LAP = [['', 'Semua status'], ['temuan', 'Ada temuan'], ['terlambat'
 const LP_PRESET = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan ini'], ['semua', 'Semua']];
 let lapF = null, lapHal = 1; // lapHal = halaman daftar (10 tanggal per halaman)
 const LP_PER = 10;
-const lapTutup = new Set(); // tanggal yang dilipat (collapse) di daftar
+const lapBuka = new Set(); // tanggal yang dibuka di daftar; bawaan semua tertutup
 const lapKapal = new Set(); // '<tanggal>/<kapal>' yang daftar laporannya dibuka; bawaan tertutup
 const lapFilter = () => (lapF ??= { dari: geserHari(ymd(new Date()), -6), sampai: ymd(new Date()), kapal: '', jenis: '', status: '', q: '', preset: '7' });
 // Kapal yang sudah dihapus tetap bisa dilihat laporannya.
@@ -2674,9 +2674,14 @@ const lpMuat = f => `<div class="emptyst">${ic('refresh', 32)}<b>Memuat laporan�
 function durasiTabel(f) {
   const { rows, rata } = durasiKondisi(f), none = '<span class="muted">–</span>';
   if (!rows.length) return arsip.muat ? lpMuat(f) : `<div class="emptyst">${ic('clock', 32)}<b>Tidak ada aktivitas</b><p>Tidak ada aktivitas kapal yang tercatat di rentang tanggal ini.</p></div>`;
-  const sel = x => (x.n ? `${durHari(x.ms)}<small>${x.n}×</small>` : none);
-  return `<div class="lp-dur"><div class="tw"><table class="stack"><thead><tr><th>Kapal</th>${K_URUT.map(a => `<th>${esc(AKT[a].nama)}</th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr><td><b>${esc(x.k.nama)}</b></td>${K_URUT.map(a => `<td data-l="${esc(AKT[a].nama)}">${sel(x.per[a])}</td>`).join('')}</tr>`).join('')}
-<tr class="lp-rata"><td><b>Rata-rata per kali</b><small>aktivitas yang selesai di rentang ini</small></td>${K_URUT.map(a => `<td data-l="${esc(AKT[a].nama)}">${rata[a] ? `${durHari(rata[a].ms)}<small>dari ${rata[a].n} kali</small>` : none}</td>`).join('')}</tr></tbody></table></div>
+  // Warna tetap per aktivitas (--da di styles.css). Semua batang memakai satu skala: yang terlama di tabel = penuh.
+  const maks = Math.max(...rows.flatMap(x => K_URUT.map(a => x.per[a].ms))), rentang = `${esc(tgl(fromYmd(f.dari)))}–${esc(tgl(fromYmd(f.sampai)))}`;
+  const ikon = a => `<span class="du-i">${ic(AKT[a].ic, 18)}</span>`;
+  const sel = x => (x.n ? `<b>${durHari(x.ms)}</b><small>${x.n} kali</small><span class="du-b" aria-hidden="true"><i style="width:${(x.ms / maks * 100).toFixed(1)}%"></i></span>` : none);
+  return `<div class="lp-dur"><div class="du-h"><h2>Rata-rata per kali</h2><p>Aktivitas yang selesai pada ${rentang}</p></div>
+<dl class="du-g">${K_URUT.map(a => `<div class="du-${a}"><dt>${ikon(a)}${esc(AKT[a].nama)}</dt><dd>${rata[a] ? `<b>${durHari(rata[a].ms)}</b><small>dari ${rata[a].n} kali</small>` : '<b class="muted">–</b><small>belum ada yang selesai</small>'}</dd></div>`).join('')}</dl>
+<div class="du-h"><h2>Total per kapal</h2><p>${rows.length} kapal ∙ ${rentang}</p></div>
+<div class="tw du-t"><table class="stack"><thead><tr><th>Kapal</th>${K_URUT.map(a => `<th class="du-${a}"><span>${ikon(a)}${esc(AKT[a].nama)}</span></th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr><td><b>${esc(x.k.nama)}</b>${x.k.jenis ? `<small>${esc(x.k.jenis)}</small>` : ''}</td>${K_URUT.map(a => `<td class="du-${a}" data-l="${esc(AKT[a].nama)}">${sel(x.per[a])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
 <p class="pg-note">Durasi dihitung dari bagian yang masuk rentang tanggal; aktivitas yang masih berlangsung dihitung sampai sekarang. Mengikuti saringan tanggal dan kapal.</p></div>`;
 }
 const lpSel = (id, opts, v, label) => `<label class="lp-fl"><span>${label}</span><select id="${id}" aria-label="${label}">${opts.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
@@ -2701,7 +2706,7 @@ ${n ? `<div class="lp-r" id="lpr-${esc(key)}"${buka ? '' : ' hidden'}>${buka ? x
   if (lapHal > nHal) lapHal = nHal;
   const tampil = g.slice((lapHal - 1) * LP_PER, lapHal * LP_PER);
   const dateG = x => {
-    const tutup = lapTutup.has(x.day), lbl = dayLabel(fromYmd(x.day));
+    const tutup = !lapBuka.has(x.day), lbl = dayLabel(fromYmd(x.day));
     const d = fromYmd(x.day), dekat = ['Hari ini', 'Kemarin'].includes(lbl), p = x.pat, tot = p.ok + p.miss + p.sisa;
     const ket = x.miss ? `<em class="bad">${x.miss} kapal tidak lengkap</em>` : p.sisa ? '<em>Masih berjalan</em>' : '<em class="ok">Semua lengkap</em>';
     const angka = (n, l, c = '') => `<span class="lp-n${c}"><b>${n}</b> ${l}</span>`;
@@ -2717,7 +2722,7 @@ ${ic('chevd', 22)}</button></h2>
   const halNo = [...new Set([1, lapHal - 1, lapHal, lapHal + 1, nHal])].filter(n => n >= 1 && n <= nHal).sort((a, b) => a - b);
   const halBtn = n => `<button type="button" class="lp-pn" data-act="lpHal" data-n="${n}"${n === lapHal ? ' aria-current="page"' : ''} aria-label="Halaman ${n}">${n}</button>`;
   const pager = pos => (nHal < 2 ? '' : `<nav class="lp-pg ${pos}" aria-label="Halaman daftar tanggal"><button type="button" class="btn sm ghost" data-act="lpHal" data-n="${lapHal - 1}"${lapHal > 1 ? '' : ' disabled'}>${ic('back', 18)}<span>Sebelumnya</span></button><span class="lp-pns">${halNo.map((n, i) => (i && n - halNo[i - 1] > 1 ? '<span class="lp-el" aria-hidden="true">…</span>' : '') + halBtn(n)).join('')}</span><button type="button" class="btn sm ghost" data-act="lpHal" data-n="${lapHal + 1}"${lapHal < nHal ? '' : ' disabled'}><span>Berikutnya</span>${ic('chev', 18)}</button></nav>`);
-  const semuaTutup = tampil.every(x => lapTutup.has(x.day));
+  const semuaTutup = tampil.every(x => !lapBuka.has(x.day));
   const bar = g.length ? `<div class="lp-lh"><p>Tanggal <b>${(lapHal - 1) * LP_PER + 1}–${(lapHal - 1) * LP_PER + tampil.length}</b> dari <b>${g.length}</b>${nHal > 1 ? ` ∙ halaman ${lapHal} dari ${nHal}` : ''}</p><button type="button" class="btn sm ghost" data-act="lpTogAll" data-v="${semuaTutup ? 'buka' : 'tutup'}">${ic(semuaTutup ? 'chevd' : 'updown', 18)} ${semuaTutup ? 'Buka semua' : 'Tutup semua'}</button></div>` : '';
   const isi = arsip.muat && !g.length ? lpMuat(f)
     : !g.length ? `<div class="emptyst">${ic('doc', 32)}<b>Tidak ada laporan</b><p>Tidak ada laporan yang cocok dengan saringan ini. Coba perlebar rentang tanggal atau hapus saringan.</p><button type="button" class="btn ghost" data-act="lpReset">Hapus saringan</button></div>`
@@ -4987,10 +4992,10 @@ const ACT = {
   lpSaring: () => { lapSaring = !lapSaring; render(); },
   lpTab: el => { lapTab = el.dataset.k; render(); },
   lpHal: el => { lapHal = Math.max(1, +el.dataset.n); render(); $('.lp-body')?.scrollIntoView({ block: 'start' }); },
-  lpTog: el => { const d = el.dataset.d; if (lapTutup.has(d)) lapTutup.delete(d); else lapTutup.add(d); render(); },
+  lpTog: el => { const d = el.dataset.d; if (lapBuka.has(d)) lapBuka.delete(d); else lapBuka.add(d); render(); },
   lpKapal: el => { const k = el.dataset.k; if (lapKapal.has(k)) lapKapal.delete(k); else lapKapal.add(k); render(); },
   // Buka/tutup semua tanggal di halaman yang sedang tampil.
-  lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'tutup' ? lapTutup.add(b.dataset.d) : lapTutup.delete(b.dataset.d))); render(); },
+  lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'buka' ? lapBuka.add(b.dataset.d) : lapBuka.delete(b.dataset.d))); render(); },
   lpPdf: el => unduhPdf(el),
   // Laporan Standar / FORMAT DOMKER ke WhatsApp
   waBuka,

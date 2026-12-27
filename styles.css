@@ -976,10 +976,42 @@ a.rs:active{transform:scale(.98)}
 .lp-tab button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--ink)}
 @media(hover:hover) and (pointer:fine){.lp-tab button:hover{color:var(--ink)}}
 @media(max-width:480px){.lp-tab button{flex:1}}
-.lp-dur{margin-top:16px}
+/* Tab Durasi: kartu rata-rata per aktivitas, lalu tabel per kapal dengan batang (satu warna tetap per aktivitas) */
+.lp-dur{--c1:#257de0;--c2:#00b894;--c3:#f2a600;--c4:#6a4ce2;--c5:#ee7fac;margin-top:22px;container-type:inline-size}
+:root[data-theme=dark] .lp-dur{--c1:#338ced;--c2:#00a888;--c3:#d28e05;--c4:#9887ef;--c5:#e24d8b}
+.du-berlayar{--da:var(--c1)}.du-jangkar{--da:var(--c2)}.du-loading{--da:var(--c3)}.du-discharge{--da:var(--c4)}.du-bunker{--da:var(--c5)}
 .lp-dur .pg-note{padding:0}
-.lp-dur td small{display:block;color:var(--muted);font-size:12.5px}
-.lp-rata td{background:var(--surface2)}
+.du-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0 0 12px}
+.du-h h2{margin:0;font:800 20px/1.1 var(--head)}
+.du-h p{margin:0;font-size:14px;color:var(--muted)}
+.du-i{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:color-mix(in srgb,var(--da) 24%,var(--surface));color:var(--ink)}
+.du-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 28px}
+.du-g>div{display:flex;flex-direction:column;gap:12px;padding:14px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}
+.du-g>div:last-child{grid-column:1/-1}
+.du-g dt{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;line-height:1.15}
+.du-g dd{margin:0}
+.du-g dd b{display:block;font:800 26px/1 var(--head);font-variant-numeric:tabular-nums}
+.du-g dd small{display:block;margin-top:5px;font-size:13px;color:var(--muted)}
+@container (min-width:620px){.du-g{grid-template-columns:repeat(5,minmax(0,1fr))}.du-g>div:last-child{grid-column:auto}}
+@container (min-width:620px) and (max-width:800px){.du-g>div{padding:12px}.du-g dt{flex-direction:column;align-items:flex-start}.du-g dd b{font-size:23px}}
+.du-t{border-radius:14px;box-shadow:var(--shadow)}
+.du-t th{padding:10px 12px;color:var(--ink)}
+.du-t th>span{display:flex;align-items:center;gap:8px;line-height:1.15}
+.du-t th .du-i{width:28px;height:28px;border-radius:8px}
+.du-t td:first-child b{font:800 18px/1.15 var(--head)}
+.du-t td small{margin-top:2px;font-size:12.5px}
+.du-t td:not(:first-child) b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.du-b{display:block;height:8px;margin-top:8px;border-radius:0 4px 4px 0;background:var(--surface2)}
+.du-b i{display:block;min-width:3px;height:100%;border-radius:0 4px 4px 0;background:var(--da)}
+@media(hover:hover) and (pointer:fine){.du-t tbody tr:hover{background:color-mix(in srgb,var(--surface2) 55%,var(--surface))}}
+@media(min-width:641px){.du-t td{padding:14px 12px}.du-t table{table-layout:fixed;min-width:600px}.du-t th:first-child{width:23%}}
+@media(min-width:641px){@container (max-width:800px){.du-t th>span{flex-direction:column;align-items:flex-start;gap:6px}.du-t th:not(:first-child),.du-t td:not(:first-child){padding-inline:8px}.du-t td:not(:first-child) b{font-size:14px}}}
+@media(max-width:640px){
+  .du-t tr{padding:14px;gap:6px 0}
+  .du-t td:not(:first-child) small{display:inline;margin-left:8px}
+  .du-t td:first-child small{font-size:14px}
+  .du-b{margin-top:6px}
+}
 /* Ringkasan laporan lain di beranda: 4 kotak (sounding, LoP, dokumen, temuan) */
 .sumgrid.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:520px){.sumgrid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}}
