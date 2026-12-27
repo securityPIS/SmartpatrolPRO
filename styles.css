@@ -1145,3 +1145,28 @@ a.rs:active{transform:scale(.98)}
 .ob-sd>.ob-nt{margin:10px 0 0;text-align:center}
 .ob-sd .btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:900px){.ob-pg,.ob-vf{grid-template-columns:minmax(0,1fr)}.ob-sd{position:static;margin-bottom:24px}}
+
+/* ---------- Boarding: tab dan onboarding ---------- */
+.bd-tab{display:flex;gap:4px;padding:0 max(4vw,16px);background:var(--band);border-top:1px solid rgba(255,255,255,.14)}
+.bd-tab a{display:inline-flex;align-items:center;min-height:52px;padding:0 18px;color:var(--onband2);font:700 17px/1 var(--head);text-decoration:none;border-bottom:4px solid transparent}
+.bd-tab a[aria-current]{color:#fff;border-bottom-color:#fff}
+@media(max-width:480px){.bd-tab a{flex:1;justify-content:center;padding:0 8px}}
+.bd-d{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:6px 0 0}
+.bd-d dt{font-size:13.5px;color:var(--muted)}
+.bd-d dd{margin:1px 0 0;font-size:15px;font-weight:600}
+.bd-d dd.no{color:var(--warn)}
+.bd-i{display:flex;align-items:center;gap:10px;min-height:64px;padding:8px 16px}
+.bd-c{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:48px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bd-c i{display:grid;place-items:center;flex:none;width:26px;height:26px;border:2px solid var(--muted);border-radius:7px;color:#fff}
+.bd-c[aria-checked=true] i{background:var(--ok);border-color:var(--ok)}
+.bd-i label{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--muted)}
+.bd-i input{width:72px;min-height:44px;text-align:center}
+.bd-i>.muted{font-size:14px}
+.bd-ro{margin:0;padding:12px 0;font-weight:600}
+.ob-vf>section>.sec:not(:first-child){margin-top:28px}
+.bd-l{margin:20px 0 6px;font:800 18px/1.2 var(--head)}
+.bd-m{list-style:none;margin:0;padding:0;font-size:15px}
+.bd-m a{display:block;padding:8px 0;color:inherit}
+.bd-by{display:block;font-size:14px;font-weight:400;color:var(--muted)}
+.ob-hd .btn{flex:none;white-space:nowrap}
+@media(max-width:560px){.bd-w{grid-template-columns:1fr}}

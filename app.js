@@ -237,6 +237,10 @@ function tutupMasa(k) {
   k.masaLalu = [...(k.masaLalu || []), Object.fromEntries(ISI_MASA.filter(p => k[p]).map(p => [p, k[p]]))];
   [...ISI_MASA, 'offStatus', 'offBuka'].forEach(p => Reflect.deleteProperty(k, p)); // masa jaga baru: toggle Mulai offboard mati lagi
 }
+// Nomor masa jaga: 1 = pertama. masaKini = masa jaga terakhir (atau yang akan dimulai bila kapal belum onboard).
+const masaKini = k => (k.masaLalu?.length || 0) + 1;
+const masaKe = (k, n) => (n < masaKini(k) ? k.masaLalu[n - 1] : n === masaKini(k) && k.mulaiJaga ? k : null);
+const nomorMasa = (k, t) => masaJaga(k).indexOf(masaPada(k, t)) + 1;
 const offMasa = (m, si) => { const o = offAt(m); return !!o && o < si.end && onboardAt(m) < si.end; };
 const offSi = (k, si) => !onbShift(k, si) && masaJaga(k).some(m => offMasa(m, si));
 // Jam offboard yang membuat shift ini tidak wajib.
@@ -368,7 +372,7 @@ function onbKini(k) {
   return `<p><span class="wxl">${ic('anchor', 16)}Onboard sejak ${esc(tglOnb(k))}${hari > 0 ? ` (hari ke-${hari})` : ''}</span> ∙ ${esc(onbOleh(k))}</p>`;
 }
 
-// Ceklist barang yang dikembalikan saat offboard (diatur supervisor di halaman Offboard). per = 'petugas' (satu untuk tiap petugas
+// Ceklist barang yang dikembalikan saat offboard (diatur supervisor di halaman Boarding). per = 'petugas' (satu untuk tiap petugas
 // kapal itu) atau 'kapal'; foto = foto wajib. Exit clearance yang sudah dikirim menyimpan daftarnya sendiri.
 let CEKLIST = LS.get('ceklist', null) || [{ key: 'helm', nama: 'Helm', per: 'petugas', jumlah: 1, foto: true }, { key: 'idcard', nama: 'ID card', per: 'petugas', jumlah: 1, foto: true }];
 const tglJam = d => { d = new Date(d); return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}, ${hm(d)}`; };
@@ -424,6 +428,10 @@ const db = () => (dbp ??= new Promise((res, rej) => {
 const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('reports', mode), q = fn(t.objectStore('reports')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); }); };
 const putR = r => tx('readwrite', s => s.put(r));
 const allR = () => tx('readonly', s => s.getAll());
+// Data onboarding (diisi supervisor, satu catatan per kapal per masa jaga) memakai penyimpanan yang sama, tapi terpisah dari
+// daftar laporan R supaya tidak ikut dihitung sebagai laporan.
+let ONB = [];
+async function simpanOnbR(r) { await putR(r); const i = ONB.findIndex(x => x.id === r.id); if (i >= 0) ONB[i] = r; else ONB.push(r); }
 const clearR = () => tx('readwrite', s => s.clear());
 async function save(r) { await putR(r); const i = R.findIndex(x => x.id === r.id); if (i >= 0) R[i] = r; else R.push(r); }
 const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, petugasNama: namaP(me), createdAt: new Date().toISOString(), gps: posisi(), sync: 'antri' });
@@ -513,6 +521,18 @@ async function tarikOffboard(sb) {
   const { data, error } = await sb.from('laporan').select('isi, diterima').eq('jenis', 'offboard').order('dibuat', { ascending: false }).limit(300);
   if (error) throw error;
   return gabungLaporan(sb, data);
+}
+// Data onboarding. HP petugas hanya perlu daftar barangnya (untuk exit clearance), jadi tautan fotonya tidak diambil.
+// Tautan foto berlaku 7 hari; diperbarui setelah 5 hari.
+async function tarikOnboarding(sb) {
+  const { data, error } = await sb.from('onboarding').select('isi, diubah').order('diubah', { ascending: false }).limit(500);
+  if (error) throw error;
+  for (const row of data) {
+    const r = { ...row.isi, diubah: row.diubah }, lokal = ONB.find(x => x.id === r.id), segar = lokal?.srcAt > Date.now() - 5 * 864e5;
+    if (lokal?.diubah === r.diubah && (segar || !r.data.foto.length || sb !== sbS)) continue;
+    if (sb === sbS && r.data.foto.length) { await isiSrc(sb, [r]); r.srcAt = Date.now(); }
+    await simpanOnbR(r);
+  }
 }
 // HP petugas: laporan kapalnya di sekitar satu tanggal diambil dari server saat Laporan Harian tanggal itu dibuat
 // (7 hari sebelumnya untuk aktivitas yang dimulai lebih awal, sampai 2 hari sesudahnya untuk Shift 2). Disimpan di HP.
@@ -1940,7 +1960,7 @@ function vDetail(id) {
 // ro = tampilan supervisor: aktivitas yang masih berjalan tidak bisa diselesaikan dari sini.
 function detailBody(r, ro = false) {
   let b = '';
-  if (r.type === 'offboard') b = obIsi(r) + (ro && supOk() ? `<p><a class="btn primary" href="#/offboard/${esc(r.id)}">Buka verifikasi</a></p>` : '');
+  if (r.type === 'offboard') b = obIsi(r) + (ro && supOk() ? `<p><a class="btn primary" href="#/boarding/offboard/${esc(r.id)}">Buka verifikasi</a></p>` : '');
   else if (r.type === 'rutin') {
     const h = r.data.header;
     b = `<div class="sum">${shipSVG(Object.fromEntries(r.data.titik.map(t => [t.key, t.status])))}</div>
@@ -2089,7 +2109,7 @@ function vDashboard() {
 ${offN ? `<p class="dh-onb">${ic('anchor', 16)}<span><b>${offN} kapal belum onboard</b>: belum ada petugas di atas kapal, jadi tidak dihitung tidak lapor. Start onboard diisi di <a href="#/kapal">Data kapal</a> atau dicatat petugas dari HP.</span></p>` : ''}
 ${tolN ? `<p class="dh-onb">${ic('anchor', 16)}<span><b>${tolN} kapal Toleransi onboard</b>: onboard di tengah ${si.label}, jadi patroli shift ini tidak wajib dan tidak dihitung tidak lapor. Bila petugas tetap mengirim laporan, kapalnya ikut dihitung sudah lapor.</span></p>` : ''}
 ${usaiN ? `<p class="dh-onb">${ic('logout', 16)}<span><b>${usaiN} kapal sudah offboard</b>: tidak lagi wajib lapor. ${obN ? '' : 'Semua exit clearance sudah diperiksa atau sedang diperbaiki petugas.'}</span></p>` : ''}
-${obN ? `<a class="ob-dh" href="#/offboard">${ic('alert', 20)}<span><b>${obN} exit clearance menunggu verifikasi</b><small>${esc(obAntre().map(r => shipName(r.kapalId)).join(', '))}</small></span><i>Periksa${ic('chev', 18)}</i></a>` : ''}
+${obN ? `<a class="ob-dh" href="#/boarding/offboard">${ic('alert', 20)}<span><b>${obN} exit clearance menunggu verifikasi</b><small>${esc(obAntre().map(r => shipName(r.kapalId)).join(', '))}</small></span><i>Periksa${ic('chev', 18)}</i></a>` : ''}
 <div class="kf"><div class="${miss ? 'hot' : ''}"><b>${miss}</b><span>terlewat, tidak lapor</span></div><div class="${secUp ? 'hot' : ''}"><b>${secUp}</b><span>kapal security level 2–3</span></div><div class="${fs.length ? 'hot' : ''}"><b>${fs.length}</b><span>temuan terbuka</span></div><div class="${cekN ? 'hot' : ''}"><b>${cekN}</b><span>aktivitas perlu dicek</span></div></div>
 <div class="fleet">${fl.map(x => fsKartu(x, s.key, si, now)).join('')}</div>
 <p class="cpleg"><span><i class="aman"></i>Checkpoint aman</span><span><i class="temuan"></i>Ada temuan</span><span><i class="belum"></i>Belum diperiksa ${esc(si.label)}</span><span><b class="cpn">X/X</b>Titik patroli ${esc(si.label)} yang sudah diperiksa</span><span class="cphint">${ic('eye', 15)}Klik kapal untuk melihat detailnya</span></p></section>
@@ -2493,8 +2513,8 @@ async function unduhNilaiPdf(btn) {
 
 // Menu supervisor di header: pindah antara dashboard dan penugasan.
 // Di layar sempit menu ini dilipat jadi tombol hamburger yang membuka lembar menu (supMenu).
-const SUPNAV = [['dashboard', 'Dashboard', 'grid'], ['laporan', 'Laporan', 'doc'], ['penugasan', 'Penugasan petugas', 'users'], ['petugas', 'Data petugas', 'user'], ['kapal', 'Data kapal', 'anchor'], ['checkpoint', 'Checkpoint', 'pin'], ['offboard', 'Offboard', 'logout']];
-const navN = k => (k === 'offboard' && obAntre().length ? `<i class="nav-n" aria-label="${obAntre().length} menunggu verifikasi">${obAntre().length}</i>` : '');
+const SUPNAV = [['dashboard', 'Dashboard', 'grid'], ['laporan', 'Laporan', 'doc'], ['penugasan', 'Penugasan petugas', 'users'], ['petugas', 'Data petugas', 'user'], ['kapal', 'Data kapal', 'anchor'], ['checkpoint', 'Checkpoint', 'pin'], ['boarding', 'Boarding', 'updown']];
+const navN = k => (k === 'boarding' && obAntre().length ? `<i class="nav-n" aria-label="${obAntre().length} menunggu verifikasi">${obAntre().length}</i>` : '');
 const supRight = cur => `<nav class="supnav">${SUPNAV.map(([k, l]) => `<a href="#/${k}"${k === cur ? ' aria-current="page"' : ''}>${l}${navN(k)}</a>`).join('')}</nav><a class="btn sm ghost supapp" href="${me ? '#/home' : '#/pilih'}">Aplikasi petugas</a><button type="button" class="ib supout" data-act="supOut" aria-label="Keluar dari dashboard" title="Keluar">${ic('logout')}</button><button type="button" class="ib suphb" data-act="supMenu" aria-label="Buka menu supervisor" aria-haspopup="dialog">${ic('menu', 24)}</button>`;
 function supMenu() {
   const m = $('#menu'), cur = route().r;
@@ -3971,7 +3991,7 @@ function simpanKapalForm(form) {
     : v.mulaiJaga && v.jamJaga && (!at || isNaN(at)) ? ['jamJaga', 'Jam start onboard belum lengkap.']
     : at && at > new Date(Date.now() + 5 * 60000) ? ['jamJaga', 'Jam start onboard tidak boleh setelah sekarang.']
     : off && !v.mulaiJaga ? ['mulaiJaga', 'Kapal ini sudah offboard, jadi start onboard tidak bisa dikosongkan.']
-    : baru && k.offStatus !== 'setuju' ? ['mulaiJaga', 'Exit clearance kapal ini belum disetujui. Setujui dulu di halaman Offboard sebelum memulai masa jaga baru.']
+    : baru && k.offStatus !== 'setuju' ? ['mulaiJaga', 'Exit clearance kapal ini belum disetujui. Setujui dulu di halaman Boarding, tab Offboarding, sebelum memulai masa jaga baru.']
     : lalu && at && at <= lalu ? ['mulaiJaga', `Start onboard harus setelah offboard sebelumnya (${tglJam(lalu)}).`]
     : v.kapasitasKl && !(/^\d+(\.\d+)?$/.test(v.kapasitasKl) && +v.kapasitasKl > 0) ? ['kapasitasKl', 'Kapasitas muatan harus angka KL, mis. 30000.']
     : v.imo && !/^\d{7}$/.test(v.imo) ? ['imo', 'Nomor IMO harus 7 angka.']
@@ -4289,7 +4309,7 @@ function hapusCp(key) {
 }
 
 /* ---------- Offboard: exit clearance ---------- */
-// Alur: petugas mengisi exit clearance (#/clearance) → menunggu verifikasi → supervisor memeriksa tiap barang (#/offboard/<id>):
+// Alur: petugas mengisi exit clearance (#/clearance) → menunggu verifikasi → supervisor memeriksa tiap barang (#/boarding/offboard/<id>):
 // semua sesuai = disetujui; ada yang tidak sesuai = dikembalikan ke petugas untuk diperbaiki. Disimpan sebagai laporan berjenis
 // 'offboard', jadi foto, antrean tanpa sinyal, dan riwayat perubahannya sama dengan laporan lain.
 const obSemua = () => R.filter(r => r.type === 'offboard' && r.data.status !== 'batal').sort(byCreated);
@@ -4303,7 +4323,7 @@ function obGrup(items) {
   return [...g.values()].sort((a, b) => a.kapal - b.kapal);
 }
 // Baris tombol di bawah beranda petugas.
-// Tombol Offboard baru aktif setelah supervisor menyalakan toggle Mulai offboard kapal ini (offBuka, halaman Offboard).
+// Tombol Offboard baru aktif setelah supervisor menyalakan toggle Mulai offboard kapal ini (offBuka, halaman Boarding).
 const obMulai = k => `<section class="ob-go"><div><b>Selesai bertugas di kapal ini?</b><small>${k.offBuka ? 'Supervisor sudah membuka offboard. Isi exit clearance: waktu offboard dan barang yang dikembalikan.' : 'Tombol ini aktif setelah supervisor membuka offboard untuk kapal ini.'}</small></div>${k.offBuka ? `<a class="btn primary" href="#/clearance">${ic('logout', 18)} Offboard</a>` : `<button type="button" class="btn ghost" disabled>${ic('lock', 18)} Offboard</button>`}</section>`;
 // Kartu status offboard di beranda (petugas dan supervisor).
 function obKartu(k, ro) {
@@ -4312,23 +4332,27 @@ function obKartu(k, ro) {
   const isi = { menunggu: ro ? 'Petugas sudah mengirim exit clearance. Periksa barang yang dikembalikan.' : 'Supervisor sedang memeriksa barang yang dikembalikan. Patroli tidak perlu diisi lagi.',
     kembali: ro ? 'Menunggu petugas memperbaiki barang yang tidak sesuai.' : 'Supervisor meminta perbaikan. Buka exit clearance, perbaiki barang yang ditandai, lalu kirim lagi.',
     setuju: tem.length ? `Rusak atau hilang: ${esc(tem.map(x => `${x.nama}${x.pnama ? ` (${x.pnama})` : ''}`).join(', '))}.` : ro ? 'Barang yang dikembalikan sudah diverifikasi.' : 'Barang yang dikembalikan sudah diverifikasi. Terima kasih atas tugas Anda.' }[st];
-  const href = ro ? (r ? `#/offboard/${esc(r.id)}` : '#/offboard') : '#/clearance';
+  const href = ro ? (r ? `#/boarding/offboard/${esc(r.id)}` : '#/boarding/offboard') : '#/clearance';
   return `<section class="ob-card ${st}${tem.length ? ' tem' : ''}"><span class="onb-i">${ic(tem.length ? 'alert' : st === 'setuju' ? 'check' : st === 'kembali' ? 'alert' : 'clock', 22)}</span><div class="onb-t"><b>${{ menunggu: 'Offboard menunggu verifikasi', kembali: 'Exit clearance perlu diperbaiki', setuju: tem.length ? 'Offboard dengan temuan' : 'Kapal sudah offboard' }[st]}</b><small>Offboard ${esc(tglJam(offAt(k)))}. ${isi}</small></div><a class="btn sm ${st === 'setuju' ? 'ghost' : 'primary'}" href="${href}">${st === 'kembali' && !ro ? 'Perbaiki' : st === 'menunggu' && ro ? 'Periksa' : 'Lihat'}</a>${st === 'setuju' && !ro ? `<div class="ob-lagi"><span>Kapal ini dijaga lagi? Tekan saat Anda sudah naik ke kapal.</span><button type="button" class="btn sm primary" data-act="onbBuka">${ic('anchor', 18)} Mulai onboard lagi</button></div>` : ''}</section>`;
 }
 // Isi exit clearance, hanya baca: status, waktu, barang per pemegang, riwayat.
 function obIsi(r) {
   const d = r.data, st = obSt(r);
   const brg = ([x]) => `<li class="ob-i${x.cek === 'tidak' ? ' no' : ''}"><div class="ob-ih"><b>${esc(x.nama)}${obJml(x)}</b><span class="pills"><span class="pill ${OB_KON[x.kondisi]?.[1] || ''}">${OB_KON[x.kondisi]?.[0] || '–'}</span>${x.cek ? `<span class="ob-ck ${x.cek}">${ic(x.cek === 'sesuai' ? 'check' : 'x', 16)}${x.cek === 'sesuai' ? 'Sesuai' : 'Tidak sesuai'}</span>` : ''}</span></div>${x.catatan ? `<p>${esc(x.catatan)}</p>` : ''}${x.cek === 'tidak' && x.cekCat ? `<p class="ob-sup">${ic('alert', 16)}<span><b>Supervisor:</b> ${esc(x.cekCat)}</span></p>` : ''}${gallery(x.foto)}</li>`;
-  return `<dl class="kv"><dt>Status</dt><dd><span class="pill ${st[0]}">${st[1]}</span></dd><dt>Kapal</dt><dd>${esc(shipName(r.kapalId) || '–')}</dd><dt>Waktu offboard</dt><dd>${esc(tglJam(d.at))} ${tz()}</dd>${d.lokasi ? `<dt>Lokasi</dt><dd>${esc(d.lokasi)}</dd>` : ''}${d.catatan ? `<dt>Catatan</dt><dd>${esc(d.catatan)}</dd>` : ''}</dl>
+  return `<dl class="kv"><dt>Status</dt><dd><span class="pill ${st[0]}">${st[1]}</span></dd><dt>Kapal</dt><dd>${esc(shipName(r.kapalId) || '–')}</dd>${(j => (j ? `<dt>Penjemputan</dt><dd>${esc(j)} ${tz()}</dd>` : ''))(jemputTeks(KAPAL.find(k => k.id === r.kapalId), d.at))}<dt>Waktu offboard</dt><dd>${esc(tglJam(d.at))} ${tz()}</dd>${d.lokasi ? `<dt>Lokasi</dt><dd>${esc(d.lokasi)}</dd>` : ''}${d.catatan ? `<dt>Catatan</dt><dd>${esc(d.catatan)}</dd>` : ''}</dl>
 ${obGrup(d.items).map(g => `<section class="ob-g"><h3>${ic(g.kapal ? 'anchor' : 'user', 18)}${esc(g.judul)}</h3><ul>${g.xs.map(brg).join('')}</ul></section>`).join('')}
 ${obRiwayat(d)}`;
 }
 const obRiwayat = d => (d.riwayat?.length ? `<section class="ob-rw"><h3>Riwayat</h3><ol>${d.riwayat.map(x => `<li><b>${esc(x.aksi)}</b><small>${esc(tglJam(x.at))} ∙ ${esc(x.oleh)}</small>${x.ket ? `<span>${esc(x.ket)}</span>` : ''}</li>`).join('')}</ol></section>` : '');
 
-// Barang yang harus diisi: ceklist sekarang × petugas kapal ini.
+// Barang yang harus dikembalikan: barang yang dicatat supervisor diserahkan saat onboard (tab Onboarding). Kapal, atau petugas
+// pengganti, yang belum tercatat di data onboarding memakai ceklist umum.
 function obBarang(k) {
-  const pt = petugasKapal(k.id), ps = pt.length ? pt : [me], kosong = c => ({ key: c.key, nama: c.nama, jumlah: c.jumlah || 1, wajibFoto: !!c.foto, kondisi: '', catatan: '', foto: [], cek: '', cekCat: '' });
-  return [...ps.flatMap(p => CEKLIST.filter(c => c.per === 'petugas').map(c => ({ ...kosong(c), pid: p.id, pnama: namaP(p) }))), ...CEKLIST.filter(c => c.per === 'kapal').map(kosong)];
+  const pt = petugasKapal(k.id), ps = pt.length ? pt : [me], its = onbRec(k.id, masaKini(k))?.data.items || [], dari = its.some(x => x.ada) ? its : [];
+  const isi = (c, foto) => ({ key: c.key, nama: c.nama, jumlah: +c.jumlah || 1, wajibFoto: !!foto, kondisi: '', catatan: '', foto: [], cek: '', cekCat: '' });
+  const umum = CEKLIST.filter(c => c.per === 'petugas'), serah = x => ({ ...isi(x, CEKLIST.find(c => c.key === x.key)?.foto ?? true), ...(x.pid ? { pid: x.pid, pnama: x.pnama } : {}) });
+  return [...dari.filter(x => x.ada && x.pid).map(serah), ...ps.filter(p => !dari.some(x => x.pid === p.id)).flatMap(p => umum.map(c => ({ ...isi(c, c.foto), pid: p.id, pnama: namaP(p) }))),
+    ...(dari.length ? dari.filter(x => x.ada && !x.pid).map(serah) : CEKLIST.filter(c => c.per === 'kapal').map(c => isi(c, c.foto)))];
 }
 function vClearance() {
   const k = kapal(), r = obKapal(k.id), hal = { back: '#/home', title: 'Exit clearance', sub: k.nama };
@@ -4389,23 +4413,144 @@ async function obBatal(id) {
 
 /* ---------- Tampilan: offboard (supervisor) ---------- */
 let obV = null; // pemeriksaan yang sedang diisi: { id, ver, cek: { nomor: 'sesuai' | 'tidak' }, cat: { nomor: catatan }, at, err }
-function vOffboard(id) {
-  if (id) return vVerifikasi(id);
-  obV = null;
+function tabOffboard() {
   const xs = obSemua().filter(r => KAPAL.some(k => k.id === r.kapalId)), kel = st => xs.filter(r => r.data.status === st);
   const kartu = r => {
     const d = r.data, tdk = obTem(r).length, st = obSt(r);
-    return `<a class="ob-kp ${d.status}" href="#/offboard/${esc(r.id)}"><span class="ob-kh"><b>${esc(shipName(r.kapalId))}</b><span class="pill ${st[0]}">${st[1]}</span></span><span class="ob-kd">Offboard ${esc(tglJam(d.at))} ∙ ${esc(d.lokasi)}</span><span class="ob-kd">Dikirim oleh ${esc(r.petugasNama)}</span><span class="ob-kf"><span>${d.items.length} barang${tdk ? `, <b class="tbad">${tdk} rusak atau hilang</b>` : ', semua dikembalikan'}</span><i>${d.status === 'menunggu' ? 'Periksa' : 'Lihat'}${ic('chev', 18)}</i></span></a>`;
+    return `<a class="ob-kp ${d.status}" href="#/boarding/offboard/${esc(r.id)}"><span class="ob-kh"><b>${esc(shipName(r.kapalId))}</b><span class="pill ${st[0]}">${st[1]}</span></span><span class="ob-kd">Offboard ${esc(tglJam(d.at))} ∙ ${esc(d.lokasi)}</span><span class="ob-kd">Dikirim oleh ${esc(r.petugasNama)}</span><span class="ob-kf"><span>${d.items.length} barang${tdk ? `, <b class="tbad">${tdk} rusak atau hilang</b>` : ', semua dikembalikan'}</span><i>${d.status === 'menunggu' ? 'Periksa' : 'Lihat'}${ic('chev', 18)}</i></span></a>`;
   };
   const bag = (st, judul, kosong) => { const l = kel(st); return l.length || kosong ? `<h2 class="sec">${judul}${l.length ? ` <small>${l.length}</small>` : ''}</h2>${l.length ? `<div class="ob-kl">${l.map(kartu).join('')}</div>` : `<p class="empty">${kosong}</p>`}` : ''; };
+  return `${bag('menunggu', 'Perlu diperiksa', 'Tidak ada exit clearance yang menunggu.')}${bag('kembali', 'Menunggu perbaikan petugas')}${obToggle()}${bag('setuju', 'Sudah offboard')}`;
+}
+// Ceklist umum, dipakai kedua tab.
+const ckPanel = () => `<aside><div class="ob-hd"><h2 class="sec">Ceklist barang</h2><button type="button" class="btn sm primary" data-act="ckAdd">${ic('plus', 18)} Tambah</button></div>
+<p class="ob-nt">Barang yang diserahkan saat onboard dan dikembalikan saat offboard. Data yang sudah tersimpan tidak ikut berubah.</p>
+${CEKLIST.length ? `<ul class="ck-l">${CEKLIST.map(c => `<li><div><b>${esc(c.nama)}${obJml(c)}</b><small>${c.per === 'petugas' ? 'Tiap petugas' : 'Satu untuk kapal'} ∙ foto ${c.foto ? 'wajib' : 'tidak wajib'}</small></div><button type="button" class="ib" data-act="ckEdit" data-k="${esc(c.key)}" aria-label="Ubah ${esc(c.nama)}">${ic('edit', 20)}</button><button type="button" class="ib danger" data-act="ckDel" data-k="${esc(c.key)}" aria-label="Hapus ${esc(c.nama)}">${ic('trash', 20)}</button></li>`).join('')}</ul>` : '<p class="empty">Ceklist kosong.</p>'}</aside>`;
+// Halaman Boarding: tab Onboarding (diisi supervisor) dan Offboarding (exit clearance petugas).
+function vBoarding(tab, id, masa) {
+  const off = tab === 'offboard';
+  if (off && id) return vVerifikasi(id);
+  if (id) return vOnboarding(id, masa);
+  obV = null; if (F?.kind === 'onboard') F = null;
+  const t = (h, l, on, n) => `<a href="#/boarding/${h}"${on ? ' aria-current="page"' : ''}>${l}${n ? `<i class="nav-n">${n}</i>` : ''}</a>`;
   return {
-    wide: true, cls: 'dash pg', title: 'Offboard', sub: 'Supervisor', right: supRight('offboard'),
-    body: `<section class="pg-h"><div><p class="eyebrow">${ic('logout', 16)} Exit clearance</p><h1>Offboard kapal</h1><p>Periksa barang yang dikembalikan petugas. Kapal selesai onboard setelah Anda menyetujui exit clearance-nya.</p></div></section>
-<div class="ob-pg"><section>${bag('menunggu', 'Perlu diperiksa', 'Tidak ada exit clearance yang menunggu.')}${bag('kembali', 'Menunggu perbaikan petugas')}${obToggle()}${bag('setuju', 'Sudah offboard')}</section>
-<aside><div class="ob-hd"><h2 class="sec">Ceklist barang</h2><button type="button" class="btn sm primary" data-act="ckAdd">${ic('plus', 18)} Tambah</button></div>
-<p class="ob-nt">Barang yang harus dikembalikan petugas saat offboard. Exit clearance yang sudah dikirim tetap memakai daftar lamanya.</p>
-${CEKLIST.length ? `<ul class="ck-l">${CEKLIST.map(c => `<li><div><b>${esc(c.nama)}${obJml(c)}</b><small>${c.per === 'petugas' ? 'Tiap petugas' : 'Satu untuk kapal'} ∙ foto ${c.foto ? 'wajib' : 'tidak wajib'}</small></div><button type="button" class="ib" data-act="ckEdit" data-k="${esc(c.key)}" aria-label="Ubah ${esc(c.nama)}">${ic('edit', 20)}</button><button type="button" class="ib danger" data-act="ckDel" data-k="${esc(c.key)}" aria-label="Hapus ${esc(c.nama)}">${ic('trash', 20)}</button></li>`).join('')}</ul>` : '<p class="empty">Ceklist kosong. Petugas hanya mengisi waktu dan lokasi offboard.</p>'}</aside></div>`,
+    wide: true, cls: 'dash pg', title: 'Boarding', sub: 'Supervisor', right: supRight('boarding'),
+    body: `<section class="pg-h bd-h"><div><p class="eyebrow">${ic('anchor', 16)} Naik dan turun kapal</p><h1>Boarding</h1><p>${off ? 'Buka offboard per kapal, lalu periksa barang yang dikembalikan petugas.' : 'Catat penjemputan, naik kapal, barang yang diserahkan, dan foto buktinya.'}</p></div></section>
+<nav class="bd-tab" aria-label="Bagian Boarding">${t('onboard', 'Onboarding', !off)}${t('offboard', 'Offboarding', off, obAntre().length)}</nav>
+<div class="ob-pg"><section>${off ? tabOffboard() : tabOnboard()}</section>${ckPanel()}</div>`,
   };
+}
+
+/* ---------- Tampilan: onboarding (supervisor) ---------- */
+// Satu catatan per kapal per masa jaga: { jemputAt, items: [{ key, nama, jumlah, pid, pnama, ada }], foto, catatan, riwayat }.
+// Waktu naik kapal tidak disalin: itu start onboard di data kapal (dicatat petugas lewat Mulai onboard, atau diisi di sini).
+const onbId = (kid, n) => `onb-${kid}-${n}`;
+const onbRec = (kid, n) => ONB.find(r => r.id === onbId(kid, n)) || null;
+const onbSerah = r => (r?.data.items || []).filter(x => x.ada);
+const onbKurang = (k, n) => { const r = onbRec(k.id, n); return [!r?.data.jemputAt && 'waktu penjemputan', !masaKe(k, n) && 'waktu naik kapal', !onbSerah(r).length && 'barang', !r?.data.foto.length && 'foto'].filter(Boolean); };
+const onbSt = (k, n) => (onbKurang(k, n).length ? ['warn', 'Belum lengkap'] : ['ok', 'Lengkap']);
+function tabOnboard() {
+  const xs = KAPAL.flatMap(k => { const n = masaKini(k); return [{ k, n }, ...(k.mulaiJaga && bisaOnb(k) && onbRec(k.id, n + 1) ? [{ k, n: n + 1 }] : [])]; }).sort((a, b) => a.k.nama.localeCompare(b.k.nama, 'id'));
+  const kel = ({ k, n }) => (!masaKe(k, n) ? 'belum' : onbKurang(k, n).length ? 'kurang' : offAt(k) ? 'off' : 'ok');
+  const kartu = ({ k, n }) => {
+    const r = onbRec(k.id, n), m = masaKe(k, n), kr = onbKurang(k, n), st = onbSt(k, n), nB = onbSerah(r).length, nF = r?.data.foto.length || 0, b = (l, v) => `<div><dt>${l}</dt><dd${v ? '' : ' class="no"'}>${v || 'Belum diisi'}</dd></div>`;
+    return `<a class="ob-kp" href="#/boarding/onboard/${esc(k.id)}/${n}"${kr.length && !r ? ` data-act="onbIsi" data-id="${esc(k.id)}" data-n="${n}"` : ''}><span class="ob-kh"><b>${esc(k.nama)}</b><span class="pill ${st[0]}">${st[1]}</span></span>${n > 1 ? `<span class="ob-kd">Masa jaga ke-${n}</span>` : ''}
+<dl class="bd-d">${b('Penjemputan', r?.data.jemputAt && esc(tglJam(r.data.jemputAt)))}${b('Naik kapal', m && esc(tglOnb(m)))}${b('Barang', nB && `${nB} diserahkan`)}${b('Foto', nF && `${nF} foto`)}</dl><span class="ob-kf"><span></span><i>${kr.length ? 'Lengkapi' : 'Lihat'}${ic('chev', 18)}</i></span></a>`;
+  };
+  const bag = (j, judul) => { const l = xs.filter(x => kel(x) === j); return l.length ? `<h2 class="sec">${judul} <small>${l.length}</small></h2><div class="ob-kl">${l.map(kartu).join('')}</div>` : ''; };
+  return bag('kurang', 'Perlu dilengkapi') + bag('belum', 'Belum naik kapal') + bag('ok', 'Lengkap') + bag('off', 'Sudah offboard') || '<p class="empty">Belum ada kapal. Tambahkan di Data kapal.</p>';
+}
+// Barang di formulir: yang sudah tersimpan + ceklist umum untuk petugas kapal ini yang belum tercatat (belum dicentang).
+function onbItems(k, n) {
+  const lama = (onbRec(k.id, n)?.data.items || []).filter(x => x.ada || CEKLIST.some(c => c.key === x.key)), out = structuredClone(lama);
+  if (n >= masaKini(k)) {
+    const tambah = (c, p) => { if (!lama.some(x => x.key === c.key && (x.pid || '') === (p?.id || ''))) out.push({ key: c.key, nama: c.nama, jumlah: c.jumlah || 1, ...(p ? { pid: p.id, pnama: namaP(p) } : {}), ada: false }); };
+    petugasKapal(k.id).forEach(p => CEKLIST.filter(c => c.per === 'petugas').forEach(c => tambah(c, p)));
+    CEKLIST.filter(c => c.per === 'kapal').forEach(c => tambah(c));
+  }
+  return out;
+}
+function onbMulaiIsi(kid, n) {
+  const k = KAPAL.find(x => x.id === kid), r = onbRec(kid, n), m = masaKe(k, n), naik = m ? localDT(onboardAt(m)) : '';
+  F = { kind: 'onboard', id: onbId(kid, n), kapal: kid, n, ver: r?.diubah || '', d: { jemput: r?.data.jemputAt ? localDT(new Date(r.data.jemputAt)) : '', naik, naik0: naik, items: onbItems(k, n), foto: structuredClone(r?.data.foto || []), catatan: r?.data.catatan || '' } };
+}
+function vOnboarding(kid, masa) {
+  const k = KAPAL.find(x => x.id === kid), n = +masa || (k ? masaKini(k) : 1), hal = { wide: true, cls: 'dash pg', title: 'Onboarding', sub: k?.nama || 'Supervisor', back: '#/boarding/onboard', right: supRight('boarding') };
+  if (!k || n < 1 || n > masaKini(k) + 1) return { ...hal, body: `<div class="emptyst">${ic('anchor', 32)}<b>Data tidak ditemukan</b><p>Kapalnya mungkin sudah dihapus dari Data kapal.</p><a class="btn primary" href="#/boarding/onboard">Ke daftar onboarding</a></div>` };
+  const r = onbRec(kid, n), m = masaKe(k, n), st = onbSt(k, n), isi = F?.kind === 'onboard' && F.id === onbId(kid, n);
+  const kop = `<section class="pg-h"><div><p class="eyebrow">${ic('anchor', 16)} Onboarding${n > 1 || k.masaLalu?.length ? ` ∙ masa jaga ke-${n}` : ''}</p><h1>${esc(k.nama)}</h1><p>${esc(k.jenis)}</p></div><span class="pill ${st[0]}">${st[1]}</span></section>`;
+  if (isi) return { ...hal, body: kop + onbForm(k, n, m) };
+  const d = r?.data, kr = onbKurang(k, n), ada = onbSerah(r), kosong = '<span class="muted">Belum diisi</span>';
+  const lain = [...Array(masaKini(k)).keys()].map(i => i + 1).filter(i => i !== n && masaKe(k, i)), lanjut = n === masaKini(k) && k.mulaiJaga && bisaOnb(k);
+  return {
+    ...hal,
+    body: `${kop}<div class="ob-vf"><section>
+${kr.length ? `<p class="callout">${ic('alert', 16)} Belum diisi: ${kr.join(', ')}.</p>` : ''}
+<dl class="kv"><dt>Penjemputan</dt><dd>${d?.jemputAt ? `${esc(tglJam(d.jemputAt))} ${tz()}` : kosong}</dd><dt>Naik kapal</dt><dd>${m ? `${esc(tglOnb(m))}${jamOnb(m) ? ` ${tz()}` : ''} <small class="bd-by">${esc(onbOleh(m))}</small>` : kosong}</dd>${m && offAt(m) ? `<dt>Offboard</dt><dd>${esc(tglJam(offAt(m)))} ${tz()}</dd>` : ''}${d?.catatan ? `<dt>Catatan</dt><dd>${esc(d.catatan)}</dd>` : ''}</dl>
+<h2 class="sec">Barang yang diserahkan</h2>${ada.length ? obGrup(ada).map(x => `<section class="ob-g"><h3>${ic(x.kapal ? 'anchor' : 'user', 18)}${esc(x.judul)}</h3><ul>${x.xs.map(([y]) => `<li class="ob-i"><div class="ob-ih"><b>${esc(y.nama)}</b><span>${y.jumlah} unit</span></div></li>`).join('')}</ul></section>`).join('') : '<p class="empty">Belum ada barang yang dicatat.</p>'}
+<h2 class="sec">Foto bukti</h2>${d?.foto.length ? gallery(d.foto) : '<p class="empty">Belum ada foto.</p>'}</section>
+<aside class="ob-sd"><button type="button" class="btn primary grow" data-act="onbIsi" data-id="${esc(kid)}" data-n="${n}">${ic('edit', 18)} ${r ? 'Ubah data onboarding' : 'Isi data onboarding'}</button>
+${lanjut ? `<a class="btn ghost" href="#/boarding/onboard/${esc(kid)}/${n + 1}">Siapkan onboard berikutnya</a><p class="ob-nt">Kapal ini sudah offboard dan bisa dijaga lagi.</p>` : ''}
+${lain.length ? `<h3 class="bd-l">Masa jaga lain</h3><ul class="bd-m">${lain.map(i => `<li><a href="#/boarding/onboard/${esc(kid)}/${i}">Ke-${i}, onboard ${esc(tglOnb(masaKe(k, i)))}</a></li>`).join('')}</ul>` : ''}${d ? obRiwayat(d) : ''}</aside></div>`,
+  };
+}
+function onbForm(k, n, m) {
+  const d = F.d, lalu = n < masaKini(k), nA = d.items.filter(x => x.ada).length;
+  const brg = ([x, i]) => `<li class="ob-i bd-i"><button type="button" class="bd-c" role="checkbox" aria-checked="${!!x.ada}" data-act="onbItem" data-i="${i}"><i>${x.ada ? ic('check', 16) : ''}</i><b>${esc(x.nama)}</b></button>${x.ada ? `<label><span class="sr">Jumlah ${esc(x.nama)}</span>${inp(`d.items.${i}.jumlah`, x.jumlah, { type: 'number' })}<span>unit</span></label>` : '<span class="muted">Tidak diserahkan</span>'}</li>`;
+  return `<div class="ob-vf"><section>
+<div class="grid2 bd-w">${fi('Waktu penjemputan', 'd.jemput', d.jemput, { type: 'datetime-local' })}
+${lalu ? fld('Waktu naik kapal', `<p class="bd-ro">${esc(tglOnb(m))}</p>`, { hint: 'Masa jaga ini sudah selesai, jadi waktunya tidak bisa diubah.' })
+    : fi('Waktu naik kapal', 'd.naik', d.naik, { type: 'datetime-local', hint: m ? `Dari sistem. ${onbOleh(m)}.` : 'Boleh dikosongkan. Terisi otomatis bila petugas menekan Mulai onboard.' })}</div>
+<div class="ob-hd"><h2 class="sec">Barang yang diserahkan <small>${nA} dari ${d.items.length}</small></h2>${d.items.length ? `<button type="button" class="btn sm ghost" data-act="onbSemua">${nA === d.items.length ? 'Kosongkan semua' : 'Centang semua'}</button>` : ''}</div>
+<p class="ob-nt">Barang yang dicentang menjadi daftar yang harus dikembalikan petugas saat offboard.</p>
+${obGrup(d.items).map(x => `<section class="ob-g"><h3>${ic(x.kapal ? 'anchor' : 'user', 18)}${esc(x.judul)}</h3><ul>${x.xs.map(brg).join('')}</ul></section>`).join('') || '<p class="empty">Belum ada petugas yang ditugaskan di kapal ini bulan ini, atau ceklist barang masih kosong.</p>'}
+${fld('Foto bukti', photos('d.foto', d.foto, 10, 'Onboard', true), { hint: 'Contoh: serah terima barang dan saat naik kapal. Paling banyak 10 foto.' })}
+${fld('Catatan', ta('d.catatan', d.catatan, 'Opsional'), { for: idOf('d.catatan') })}${errBox()}</section>
+<aside class="ob-sd"><button type="button" class="btn primary grow" data-act="onbSimpan">${ic('check', 18)} Simpan</button><button type="button" class="btn ghost" data-act="onbBatal">Batal</button><p class="ob-nt">Boleh disimpan walau belum lengkap, lalu dilanjutkan nanti.</p></aside></div>`;
+}
+// Ubah start onboard dari halaman Boarding. Setelah offboard yang disetujui = masa jaga baru (sama seperti di Data kapal).
+function aturNaik(k, at) {
+  const baru = !!offAt(k) && at > offAt(k);
+  if (baru) tutupMasa(k);
+  Reflect.deleteProperty(k, 'mulaiJagaOleh'); Object.assign(k, { mulaiJaga: ymd(at), mulaiJagaAt: at.toISOString() });
+  if (CLOUD) { const u = LS.get('kapalUbahJaga', {}); u[k.id] = { tgl: true, lok: !!(u[k.id]?.lok || baru) }; LS.set('kapalUbahJaga', u); }
+  simpanKapal();
+}
+async function onbSimpan(btn) {
+  const { d, n, id, ver } = F, k = KAPAL.find(x => x.id === F.kapal), now = new Date(), w = v => (v ? new Date(v) : null), jemput = w(d.jemput), naik = w(d.naik), ubahNaik = d.naik !== d.naik0;
+  if (!k) return go('#/boarding/onboard');
+  const kini = n === masaKini(k), batas = n > masaKini(k) ? offAt(k) : k.masaLalu?.length ? offAt(k.masaLalu[k.masaLalu.length - 1]) : null, off = kini ? offAt(k) : null;
+  const e = [jemput && isNaN(jemput) && 'Waktu penjemputan belum lengkap', naik && isNaN(naik) && 'Waktu naik kapal belum lengkap', jemput && naik && jemput > naik && 'Waktu penjemputan harus sebelum waktu naik kapal',
+    ubahNaik && !naik && 'Waktu naik kapal yang sudah tercatat tidak bisa dikosongkan di sini', ubahNaik && naik > new Date(+now + 5 * 60000) && 'Waktu naik kapal tidak boleh setelah sekarang',
+    ubahNaik && batas && naik <= batas && `Waktu naik kapal harus setelah offboard sebelumnya (${tglJam(batas)})`, ubahNaik && off && naik >= off && `Waktu naik kapal harus sebelum offboard (${tglJam(off)})`,
+    ubahNaik && n > masaKini(k) && !bisaOnb(k) && 'Exit clearance masa jaga sebelumnya belum disetujui',
+    ...d.items.filter(x => x.ada && !(Number.isInteger(+x.jumlah) && +x.jumlah >= 1 && +x.jumlah <= 99)).map(x => `Jumlah ${x.nama}${x.pnama ? ` ${x.pnama}` : ''} harus 1 sampai 99`)].filter(Boolean);
+  if (e.length) return showErr(e);
+  const lama = onbRec(k.id, n), t = now.toISOString(), html = btn.innerHTML;
+  const rec = { id, type: 'onboard', kapalId: k.id, masa: n, diubah: t, data: { jemputAt: jemput ? jemput.toISOString() : '', items: d.items.map(x => ({ ...x, jumlah: +x.jumlah || 1 })), foto: d.foto, catatan: d.catatan.trim(),
+    riwayat: [...(lama?.data.riwayat || []), { at: t, oleh: 'Supervisor', aksi: lama ? 'Data onboarding diubah' : 'Data onboarding diisi', ...(ubahNaik ? { ket: `Naik kapal ${tglJam(naik)}` } : {}) }] } };
+  btn.disabled = true; btn.textContent = 'Menyimpan…';
+  try {
+    if (CLOUD) {
+      for (const f of rec.data.foto) {
+        if (f.path || !f.src?.startsWith('data:')) continue;
+        f.pid ||= uid();
+        const path = `${k.id}/${id}/${f.pid}.${extOf(f.type)}`, { error } = await sbS.storage.from('laporan').upload(path, await (await fetch(f.src)).blob(), { contentType: f.type, upsert: true });
+        if (error) throw error;
+        f.path = path;
+      }
+      // Hanya berlaku bila catatannya di server belum diubah sejak formulir ini dibuka.
+      const isi = isiServer(rec); delete isi.srcAt;
+      const q = ver ? sbS.from('onboarding').update({ isi, diubah: t }).eq('id', id).eq('diubah', ver) : sbS.from('onboarding').insert({ id, kapal_id: k.id, masa: n, isi, diubah: t });
+      const { data, error } = await q.select('diubah');
+      if (error?.code === '23505' || (!error && !data.length)) { await tarikOnboarding(sbS); btn.disabled = false; btn.innerHTML = html; F.ver = onbRec(k.id, n)?.diubah || ''; return showErr(['Data ini baru saja diubah di perangkat lain. Tekan Simpan lagi untuk menggantinya dengan isian Anda, atau Batal untuk melihat isinya']); }
+      if (error) throw error;
+      rec.diubah = data[0].diubah; rec.srcAt = lama?.srcAt || Date.now();
+    }
+    await simpanOnbR(rec);
+    if (ubahNaik) aturNaik(k, naik);
+    F = null; go('#/boarding/onboard'); toast(`Data onboarding ${k.nama} disimpan`);
+  } catch (x) { console.warn('Data onboarding gagal disimpan', x); btn.disabled = false; btn.innerHTML = html; toast(pesanAwan(x, 'Belum tersimpan')); }
 }
 // Toggle Mulai offboard per kapal yang sedang dijaga. Mati (bawaan) = tombol Offboard di HP petugas tidak bisa ditekan.
 function obToggle() {
@@ -4430,8 +4575,8 @@ async function setOffBuka(ids, v) {
   toast(ids.length > 1 ? `Offboard ${ids.length} kapal ${v ? 'dibuka' : 'ditutup'}` : `Offboard ${shipName(ids[0])} ${v ? 'dibuka' : 'ditutup'}`);
 }
 function vVerifikasi(id) {
-  const r = R.find(x => x.id === id && x.type === 'offboard'), hal = { wide: true, nav: false, cls: 'dash pg', title: 'Offboard', sub: r ? shipName(r.kapalId) : 'Supervisor', back: '#/offboard', right: supRight('offboard') };
-  if (!r) return { ...hal, body: `<div class="emptyst">${ic('logout', 32)}<b>Exit clearance tidak ditemukan</b><p>Mungkin belum termuat dari server. Coba lagi sebentar.</p><a class="btn primary" href="#/offboard">Ke daftar offboard</a></div>` };
+  const r = R.find(x => x.id === id && x.type === 'offboard'), hal = { wide: true, nav: false, cls: 'dash pg', title: 'Offboarding', sub: r ? shipName(r.kapalId) : 'Supervisor', back: '#/boarding/offboard', right: supRight('boarding') };
+  if (!r) return { ...hal, body: `<div class="emptyst">${ic('logout', 32)}<b>Exit clearance tidak ditemukan</b><p>Mungkin belum termuat dari server. Coba lagi sebentar.</p><a class="btn primary" href="#/boarding/offboard">Ke daftar offboard</a></div>` };
   const d = r.data, k = KAPAL.find(x => x.id === r.kapalId), kop = `<section class="pg-h"><div><p class="eyebrow">${ic('logout', 16)} Exit clearance</p><h1>${esc(shipName(r.kapalId) || 'Kapal dihapus')}</h1><p>Dikirim oleh ${esc(r.petugasNama)}, ${esc(tglJam(r.updatedAt && d.status !== 'setuju' ? r.updatedAt : r.createdAt))}</p></div><span class="pill ${obSt(r)[0]}">${obSt(r)[1]}</span></section>`;
   if (d.status !== 'menunggu') return { ...hal, body: `${kop}<div class="ob-vf baca">${obIsi(r)}<div class="row-btns">${d.status === 'setuju' ? `<button type="button" class="btn primary" data-act="obPdf" data-id="${esc(r.id)}">${ic('pdf', 18)} Unduh bukti serah terima</button>${obKapal(r.kapalId)?.id === r.id ? '<button type="button" class="btn ghost danger" data-act="obBuka">Batalkan persetujuan</button>' : ''}` : ''}</div>${d.status === 'setuju' && k && !masaIni(r) ? '<p class="ob-nt">Kapal ini sudah dijaga lagi, jadi persetujuannya tidak bisa dibatalkan.</p>' : ''}</div>` };
   const ver = r.updatedAt || r.createdAt;
@@ -4445,7 +4590,7 @@ ${sd[i] === 'tidak' ? `<div class="fld"><label for="ob-c-${i}">Yang harus diperb
     ...hal,
     body: `${kop}<div class="ob-vf"><section>${obGrup(d.items).map(g => `<section class="ob-g"><h3>${ic(g.kapal ? 'anchor' : 'user', 18)}${esc(g.judul)}</h3><ul>${g.xs.map(brg).join('')}</ul></section>`).join('') || '<p class="empty">Exit clearance ini tidak memuat barang.</p>'}</section>
 <aside class="ob-sd"><div class="fld"><label for="ob-at">Waktu offboard</label><input id="ob-at" type="datetime-local" data-ob="at" value="${esc(V.at)}" max="${localDT(new Date())}"><small>Shift setelah jam ini tidak wajib lapor. Ubah bila keliru.</small></div>
-<dl class="kv sm"><dt>Start onboard</dt><dd>${k?.mulaiJaga ? esc(tglOnb(k)) : '–'}</dd><dt>Lokasi</dt><dd>${esc(d.lokasi)}</dd>${d.catatan ? `<dt>Catatan</dt><dd>${esc(d.catatan)}</dd>` : ''}</dl>
+<dl class="kv sm">${jemputTeks(k, d.at) ? `<dt>Penjemputan</dt><dd>${esc(jemputTeks(k, d.at))}</dd>` : ''}<dt>Naik kapal</dt><dd>${k?.mulaiJaga ? esc(tglOnb(masaPada(k, d.at))) : '–'}</dd><dt>Lokasi</dt><dd>${esc(d.lokasi)}</dd>${d.catatan ? `<dt>Catatan</dt><dd>${esc(d.catatan)}</dd>` : ''}</dl>
 ${V.err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(V.err)}</p>` : ''}
 ${tdk ? `<button type="button" class="btn primary grow" data-act="obKembali"${sisa ? ' disabled' : ''}>Kembalikan ke petugas</button>` : `<button type="button" class="btn primary grow" data-act="obSetuju"${sisa ? ' disabled' : ''}>${ic('check', 18)} ${tem ? 'Setujui dengan temuan' : 'Setujui offboard'}</button>`}
 <p class="ob-nt">${sisa ? `${sisa} barang belum diperiksa.` : tdk ? `${tdk} barang tidak sesuai. Petugas memperbaiki barang itu saja, lalu mengirim lagi.` : tem ? `${tem} barang rusak atau hilang. Statusnya menjadi Offboard dengan temuan.` : 'Semua barang dikembalikan dengan baik.'}</p>
@@ -4454,7 +4599,7 @@ ${obRiwayat(d)}</aside></div>`,
 }
 // Keputusan supervisor. st: setuju, kembali (perlu diperbaiki), menunggu (persetujuan dibatalkan).
 async function obPutus(st, btn) {
-  const r = R.find(x => x.id === route().a[0]), k = r && KAPAL.find(x => x.id === r.kapalId), V = obV; if (!r) return;
+  const r = R.find(x => x.id === route().a[1]), k = r && KAPAL.find(x => x.id === r.kapalId), V = obV; if (!r) return;
   const gagal = (m, id) => { V.err = m; render(); if (id) $(id)?.focus(); }, t = new Date();
   let d = structuredClone(r.data), aksi = 'Persetujuan dibatalkan', ket = '';
   if (st === 'menunggu') { if (!confirm('Batalkan persetujuan offboard ini?\n\nStatusnya kembali Menunggu verifikasi.')) return; }
@@ -4480,7 +4625,7 @@ async function obPutus(st, btn) {
       Object.assign(rec, { sync: 'terkirim', serverAt: t.toISOString() });
     }
     await save(rec); terapkanOff(rec); simpanKapalDiam(); obV = null;
-    if (st === 'menunggu') render(); else go('#/offboard');
+    if (st === 'menunggu') render(); else go('#/boarding/offboard');
     toast({ setuju: `Offboard ${shipName(r.kapalId)} disetujui`, kembali: 'Dikembalikan ke petugas untuk diperbaiki', menunggu: 'Persetujuan dibatalkan' }[st]);
   } catch (e) { console.warn('Keputusan offboard gagal disimpan', e); btn.disabled = false; toast(pesanAwan(e, 'Belum tersimpan')); }
 }
@@ -4488,7 +4633,7 @@ async function obPutus(st, btn) {
 function ckSheet(key, err = '', v = null) {
   const c = CEKLIST.find(x => x.key === key), d = v || c || { nama: '', per: 'petugas', jumlah: 1, foto: true }, m = $('#menu');
   m.innerHTML = `<div class="grab"></div><form class="kform" data-form="ck" data-k="${esc(c?.key || '')}" novalidate>
-<div class="sheet-h"><b>${c ? 'Ubah barang' : 'Tambah barang'}</b><small>Barang yang dikembalikan petugas saat offboard</small></div>
+<div class="sheet-h"><b>${c ? 'Ubah barang' : 'Tambah barang'}</b><small>Diserahkan saat onboard, dikembalikan saat offboard</small></div>
 ${err ? `<p class="pw-err" role="alert">${ic('alert', 16)}${esc(err)}</p>` : ''}
 <div class="fld"><label class="lbl" for="ck-nama">Nama barang <b class="req">*</b></label><input id="ck-nama" name="nama" value="${esc(d.nama)}" maxlength="60" autocomplete="off" placeholder="Contoh: Radio HT"></div>
 <div class="grid2"><div class="fld"><label class="lbl" for="ck-per">Dikembalikan oleh</label><select id="ck-per" name="per"><option value="petugas"${d.per === 'petugas' ? ' selected' : ''}>Tiap petugas</option><option value="kapal"${d.per === 'kapal' ? ' selected' : ''}>Satu untuk kapal</option></select></div>
@@ -4509,6 +4654,8 @@ function hapusCk(key) {
   const c = CEKLIST.find(x => x.key === key); if (!c || !confirm(`Hapus ${c.nama} dari ceklist?\n\nExit clearance yang sudah dikirim tidak berubah.`)) return;
   CEKLIST = CEKLIST.filter(x => x !== c); LS.set('ceklist', CEKLIST); render(); toast(`${c.nama} dihapus dari ceklist`);
 }
+// Waktu penjemputan pada masa jaga yang mencakup waktu t, atau '' bila belum dicatat.
+const jemputTeks = (k, t) => { const j = k?.mulaiJaga && onbRec(k.id, nomorMasa(k, t))?.data.jemputAt; return j ? tglJam(j) : ''; };
 // Bukti serah terima (PDF A4 tegak): data kapal, tabel barang, hasil verifikasi, dan foto bukti.
 async function pdfOffboard(r) {
   const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf()]), d = r.data, k = kapalLap(r.kapalId), now = new Date();
@@ -4520,7 +4667,7 @@ async function pdfOffboard(r) {
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 30, 'F');
   tulis('SMARTPATROL OPR · EXIT CLEARANCE', M, 10, 8.5, [127, 178, 255], 1); tulis('Bukti serah terima offboard', M, 19, 17, [255, 255, 255], 1); tulis(k.nama, M, 25.5, 10, [200, 214, 240]);
   if (logo) doc.addImage(logo, 'PNG', W - M - 11 * LOGO_PDF.rasio, 5, 11 * LOGO_PDF.rasio, 11, 'logo', LOGO_PDF.kompresi);
-  autoTable(doc, { ...gaya, startY: 36, body: [['Status', tem.length ? `Offboard dengan temuan: ${tem.length} barang rusak atau hilang` : obSt(r)[1]], ['Kapal', pdfT(`${k.nama}${k.jenis ? ` (${k.jenis})` : ''}`)], ['Start onboard', k.mulaiJaga ? pdfT(tglOnb(masaPada(k, d.at))) : '-'], ['Waktu offboard', pdfT(`${tglJam(d.at)} ${tz()}`)], ['Lokasi offboard', pdfT(d.lokasi)], ['Diserahkan oleh', pdfT(r.petugasNama)], ['Diverifikasi', ok ? pdfT(`${ok.oleh}, ${tglJam(ok.at)} ${tz()}`) : '-'], ...(d.catatan ? [['Catatan', pdfT(d.catatan)]] : [])], columnStyles: { 0: { cellWidth: 42, fontStyle: 'bold', fillColor: [242, 244, 248] } } });
+  autoTable(doc, { ...gaya, startY: 36, body: [['Status', tem.length ? `Offboard dengan temuan: ${tem.length} barang rusak atau hilang` : obSt(r)[1]], ['Kapal', pdfT(`${k.nama}${k.jenis ? ` (${k.jenis})` : ''}`)], ...(jemputTeks(k, d.at) ? [['Penjemputan', pdfT(`${jemputTeks(k, d.at)} ${tz()}`)]] : []), ['Naik kapal', k.mulaiJaga ? pdfT(tglOnb(masaPada(k, d.at))) : '-'], ['Waktu offboard', pdfT(`${tglJam(d.at)} ${tz()}`)], ['Lokasi offboard', pdfT(d.lokasi)], ['Diserahkan oleh', pdfT(r.petugasNama)], ['Diverifikasi', ok ? pdfT(`${ok.oleh}, ${tglJam(ok.at)} ${tz()}`) : '-'], ...(d.catatan ? [['Catatan', pdfT(d.catatan)]] : [])], columnStyles: { 0: { cellWidth: 42, fontStyle: 'bold', fillColor: [242, 244, 248] } } });
   let y = judul(doc.lastAutoTable.finalY + 9, 'Barang yang dikembalikan');
   autoTable(doc, { ...gaya, startY: y, head: [['No', 'Barang', 'Pemegang', 'Jumlah', 'Kondisi', 'Keterangan', 'Verifikasi']], columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 3: { cellWidth: 16, halign: 'center' }, 4: { cellWidth: 26 }, 6: { cellWidth: 22 } },
     body: obGrup(d.items).flatMap(g => g.xs.map(([x]) => x)).map((x, i) => [i + 1, pdfT(x.nama), pdfT(x.pnama || 'Kapal'), x.jumlah || 1, OB_KON[x.kondisi][0], pdfT(x.catatan || '-'), x.cek === 'sesuai' ? 'Sesuai' : '-']) });
@@ -4679,7 +4826,7 @@ async function sambungKirim() {
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'History', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
 const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vAktivitas, kondisi: vKondisi, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail, koreksi: vKoreksi, clearance: vClearance };
-const SUP = { dashboard: vDashboard, laporan: vLaporan, armada: vArmada, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint, offboard: vOffboard };
+const SUP = { dashboard: vDashboard, laporan: vLaporan, armada: vArmada, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint, boarding: vBoarding };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
@@ -4760,7 +4907,7 @@ const ACT = {
   setMaps: el => { const tm = getP(F, el.dataset.p); tm.pos = posisi(); tm.dimana = mapsUrl(tm.pos); changed(); },
   refreshEnv: () => { toast('Memperbarui lokasi dan cuaca…'); locate(); },
   offline: () => { const off = !LS.get('offline', false); LS.set('offline', off); $('#menu').close(); render(); toast(off ? 'Mode tanpa sinyal aktif. Laporan baru akan antre di HP.' : 'Sinyal kembali. Mengirim antrean…'); sync(); },
-  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); R = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
+  reset: async () => { if (!confirm('Hapus semua laporan prototipe di HP ini? Tindakan ini tidak bisa dibatalkan.')) return; await clearR(); hapusPdfHarian(); R = []; ONB = []; LS.del('closed'); LS.del(draftKey()); F = null; $('#menu').close(); render(); toast('Data prototipe dihapus'); },
   // Simpan bagian patroli: isian tetap divalidasi; kalau lengkap, simpan ke draf lalu kembali ke beranda.
   simpanBagian: async () => {
     if (new Date() >= slotInfo(F.key, F.tanggal).end) { toast('Waktu shift sudah habis. Laporan tidak bisa disimpan.'); F = null; return go('#/home'); }
@@ -4872,6 +5019,11 @@ const ACT = {
     const now = new Date().toISOString(), rec = { ...r, sync: 'antri', updatedAt: now, data: { ...r.data, selesai: { ...r.data.selesai, soundingSudah: { at: now, petugasNama: namaP(me) } } } };
     await save(rec); sync(); bukaSounding(rec, '#/home');
   },
+  // Onboarding
+  onbIsi: el => { onbMulaiIsi(el.dataset.id, +el.dataset.n); go(`#/boarding/onboard/${el.dataset.id}/${el.dataset.n}`); scrollTo(0, 0); },
+  onbItem: el => { const x = F.d.items[+el.dataset.i]; x.ada = !x.ada; changed(); $(`.bd-c[data-i="${el.dataset.i}"]`)?.focus({ preventScroll: true }); },
+  onbSemua: () => { const v = !F.d.items.every(x => x.ada); F.d.items.forEach(x => { x.ada = v; }); changed(); },
+  onbBatal: () => { F = null; if (onbRec(route().a[1], +route().a[2])) { render(); scrollTo(0, 0); } else go('#/boarding/onboard'); }, onbSimpan,
   // Exit clearance (offboard)
   obKirim, obBatal: el => obBatal(el.dataset.id), obPdf: el => unduhObPdf(el),
   obCek: el => { obV.cek[el.dataset.i] = obV.cek[el.dataset.i] === el.dataset.v ? '' : el.dataset.v; obV.err = ''; render(); },
@@ -5008,13 +5160,13 @@ setInterval(locate, 180000);
 // Mode server: ambil data terbaru (supervisor tiap menit, HP petugas tiap 5 menit) dan kirim yang tertunda.
 // Halaman berisi formulir tidak dirender ulang supaya isian tidak hilang.
 // Halaman Laporan tidak dirender ulang saat saringannya sedang dipakai (supaya pemilih tanggal/daftar tidak tertutup).
-const bolehRender = () => !$('#menu').open && !document.activeElement?.closest?.('.lp-f') && (['home', 'riwayat', 'aktivitas', 'dokumen', 'dashboard', 'laporan', 'armada', 'penugasan', 'kapal', 'petugas', 'checkpoint'].includes(route().r) || (route().r === 'offboard' && !route().a[0]) || (!me && !pickId && ['pilih', ''].includes(route().r)));
+const bolehRender = () => !$('#menu').open && !document.activeElement?.closest?.('.lp-f') && (['home', 'riwayat', 'aktivitas', 'dokumen', 'dashboard', 'laporan', 'armada', 'penugasan', 'kapal', 'petugas', 'checkpoint'].includes(route().r) || (route().r === 'boarding' && (!route().a[1] || (route().a[0] === 'onboard' && F?.kind !== 'onboard'))) || (!me && !pickId && ['pilih', ''].includes(route().r)));
 let segarKe = 0, awanErr = '';
 async function segarkan() {
   if (!CLOUD || !navigator.onLine) return;
   try {
-    if (supOk()) { await dorongAwan(); await tarikMaster(); await tarikLaporan(sbS, 7); await tarikOffboard(sbS); }
-    else { await tarikMaster(); if (me) { await tarikLaporan(sbP, 3); await tarikOffboard(sbP); } }
+    if (supOk()) { await dorongAwan(); await tarikMaster(); await tarikLaporan(sbS, 7); await tarikOffboard(sbS); await tarikOnboarding(sbS); }
+    else { await tarikMaster(); if (me) { await tarikLaporan(sbP, 3); await tarikOffboard(sbP); await tarikOnboarding(sbP); } }
     if (me) await cekSesi();
     awanErr = ''; sync(); if (bolehRender()) render();
   } catch (e) {
@@ -5037,6 +5189,7 @@ const batas = (p, ms) => Promise.race([Promise.resolve(p), new Promise(res => se
   // Laporan di HP dan sesi supervisor dibaca bersamaan, masing-masing paling lama 4 detik.
   const pLaporan = allR(), pSesi = CLOUD ? sbS.auth.getSession() : null;
   const terima = (lap, lambat) => {
+    const onb = lap.filter(r => r.type === 'onboard'); lap = lap.filter(r => r.type !== 'onboard'); ONB = [...onb.filter(r => !ONB.some(x => x.id === r.id)), ...ONB];
     const ada = new Set(lap.map(r => r.id)); R = [...lap, ...R.filter(r => !ada.has(r.id))];
     if (lambat) { sync(); if (bolehRender()) render(); }
   };
