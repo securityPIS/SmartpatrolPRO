@@ -937,7 +937,9 @@ function cpStates(x, key) {
 
 /* ---------- Helper laporan ---------- */
 const aktNama = r => (r.akt === 'lain' ? r.data.mulai.namaAkt || 'Lainnya' : r.akt === 'tamu' ? `Tamu ∙ ${r.data.mulai.nama}` : AKT[r.akt].nama);
-const titleOf = r => (r.type === 'offboard' ? `Exit clearance ∙ ${obSt(r)[1].toLowerCase()}` : r.type === 'rutin' ? `Patroli ${SLOTS[r.data.key].label}` : r.type === 'aktivitas' ? `${aktNama(r)}${akhirAkt(r) ? '' : ' ∙ berjalan'}` : r.type === 'sounding' ? `Sounding ∙ ${r.data.tahap}` : r.type === 'dokumen' ? `${r.data.jenis}${r.data.no ? ' ∙ ' + r.data.no : ''}` : `Letter of Protest${r.data.no ? ' ∙ ' + r.data.no : ''}`);
+// Nama aktivitas yang ditautkan ke sounding, mis. "Discharge" (dari aktNama "Discharge ∙ 27 Des 21.57"). Kosong bila tidak ditautkan.
+const aktSdg = r => (r.data.aktNama || '').split(' ∙ ')[0];
+const titleOf = r => (r.type === 'offboard' ? `Exit clearance ∙ ${obSt(r)[1].toLowerCase()}` : r.type === 'rutin' ? `Patroli ${SLOTS[r.data.key].label}` : r.type === 'aktivitas' ? `${aktNama(r)}${akhirAkt(r) ? '' : ' ∙ berjalan'}` : r.type === 'sounding' ? `Sounding${aktSdg(r) ? ' ' + aktSdg(r) : ''} ∙ ${r.data.tahap}` : r.type === 'dokumen' ? `${r.data.jenis}${r.data.no ? ' ∙ ' + r.data.no : ''}` : `Letter of Protest${r.data.no ? ' ∙ ' + r.data.no : ''}`);
 const iconOf = r => (r.type === 'offboard' ? 'logout' : r.type === 'rutin' ? 'shield' : r.type === 'aktivitas' ? AKT[r.akt].ic : r.type === 'sounding' ? 'ruler' : r.type === 'dokumen' ? 'doc' : 'lop');
 const temuanOf = r => (r.type === 'rutin' ? r.data.titik.reduce((n, t) => n + (temuanTitik(t).length || (t.status === 'temuan' ? 1 : 0)), 0) : r.type === 'aktivitas' && r.data.selesai?.kejadian === 'ya' ? 1 : 0);
 const mine = () => R.filter(r => r.kapalId === me.kapal);
@@ -1783,7 +1785,7 @@ function dokumenBody(c) {
   if (!c.ro && !aktifJaga(c.k)) return `<p class="callout kunci-c">${ic('lock', 16)} ${offAt(c.k) ? 'Kapal sudah offboard, jadi dokumen baru tidak bisa ditambahkan.' : 'Kapal belum onboard. Tekan <a href="#/home">Mulai onboard di Beranda</a> dulu.'}</p>
 <div class="docs">${[['ruler', 'Laporan sounding'], ['lop', 'Letter of Protest'], ['plus', 'Dokumen lain']].map(([i, t]) => `<div class="doc kunci" aria-disabled="true"><span class="ri big">${ic(i, 26)}</span><b>${t}</b><small>${ic('lock', 13)} ${kunciT()}</small></div>`).join('')}</div>
 <h2 class="sec">Dokumen terakhir</h2>${docs.length ? `<div class="list">${docs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Belum ada dokumen dari kapal ini.</p>'}`;
-  return `${c.ro ? '' : `<div class="docs"><a class="doc" href="#/sounding"><span class="ri big">${ic('ruler', 26)}</span><b>Laporan sounding</b><small>Nilai di setiap titik, foto pembacaan, dan dokumen bertanda tangan</small></a>
+  return `${c.ro ? '' : `<div class="docs"><a class="doc" href="#/sounding"><span class="ri big">${ic('ruler', 26)}</span><b>Laporan sounding</b><small>Nilai di setiap titik, foto pembacaan, dan dokumen PDF (opsional)</small></a>
 <a class="doc" href="#/lop"><span class="ri big">${ic('lop', 26)}</span><b>Letter of Protest</b><small>Hanya jika ada. Supervisor langsung diberi tahu</small></a>
 <a class="doc add" href="#/doklain"><span class="ri big">${ic('plus', 26)}</span><b>Dokumen lain</b><small>DoS, crew list, NOR, SOF, B/L, berita acara, atau dokumen apa pun</small></a></div>`}
 <h2 class="sec"${c.ro ? ' style="margin-top:4px"' : ''}>Dokumen terakhir</h2>${docs.length ? `<div class="list">${docs.map(r => itemRow(r, c.det)).join('')}</div>` : '<p class="empty">Belum ada dokumen dari kapal ini.</p>'}`;
@@ -1808,7 +1810,8 @@ const aktOpt = r => [r.id, `${aktNama(r)} ∙ ${tgl(r.data.mulai.at)} ${hm(r.dat
 // Pilihan aktivitas terkait sounding (14 hari terakhir), plus aktivitas yang sudah terpilih (mis. dari pengingat sounding yang lebih lama).
 const aktSounding = id => { const l = recentAkt(['loading', 'discharge', 'bunker', 'sts']), r = id && !l.some(x => x.id === id) && mine().find(x => x.id === id && x.type === 'aktivitas'); return r ? [r, ...l] : l; };
 function vSounding() {
-  if (!F || F.kind !== 'sounding') F = { kind: 'sounding', d: { akt: '', tahap: '', kl: '', saksi: [], rows: [{ n: '', v: '', s: '', foto: [] }], dok: [] } };
+  // Aktivitas terkait terisi otomatis dengan Loading/Discharge/Bunkering yang sedang berjalan (bisa diganti).
+  if (!F || F.kind !== 'sounding') { const run = kondisiJalan(mine()); F = { kind: 'sounding', d: { akt: run && SDG_AKT.includes(run.akt) ? run.id : '', tahap: '', kl: '', saksi: [], rows: [{ n: '', v: '', s: '', foto: [] }], dok: [] } }; }
   const d = F.d, prev = prevSoundings();
   const names = [...new Set(prev.flatMap(r => r.data.rows.map(x => x.n)))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
   const ref = d.tahap === 'Sesudah' && d.akt && d.akt !== '-' ? prev.find(r => r.data.akt === d.akt && r.data.tahap === 'Sebelum') : null;
@@ -1832,7 +1835,7 @@ ${fld('Disaksikan oleh', chips('d.saksi', ['Mualim I', 'Surveyor', 'Pihak Termin
 <h3 class="sub">Titik sounding</h3><p class="muted" style="font-size:14px">Tambahkan titik sesuai yang diukur di kapal.</p>
 ${rows}${dl('dl-titik', names)}
 <div class="row-btns"><button type="button" class="btn ghost sm" data-act="addRow">${ic('plus', 18)} Tambah titik</button>${prev.length ? '<button type="button" class="btn ghost sm" data-act="copyRows">Salin titik dari sounding terakhir</button>' : ''}</div>
-${fld('Dokumen sounding bertanda tangan', photos('d.dok', d.dok, 5, 'Dokumen', 1), { req: 1, hint: 'Foto atau PDF, maksimal 5 berkas.' })}
+${fld('Dokumen sounding bertanda tangan', photos('d.dok', d.dok, 5, 'Dokumen', 1), { hint: 'Opsional. PDF atau foto, maksimal 5 berkas.' })}
 ${errBox()}`,
     bar: '<button type="button" class="btn primary grow" data-act="simpanSounding">Simpan laporan sounding</button>',
   };
@@ -1843,13 +1846,12 @@ async function simpanSounding() {
   if (['Sebelum', 'Sesudah'].includes(d.tahap) && angkaKL(d.kl) == null) e.push('Volume total (KL)');
   else if (String(d.kl ?? '').trim() && !(angkaKL(d.kl) >= 0)) e.push('Volume total (KL) harus angka');
   d.rows.forEach((x, i) => { if (!x.n.trim() || x.v === '') e.push(`Nama dan nilai titik ${i + 1}`); });
-  if (!d.dok.length) e.push('Dokumen sounding bertanda tangan');
   if (e.length) return showErr(e);
   const a = R.find(r => r.id === d.akt), rec = base('sounding'), back = F.back || '#/dokumen';
   rec.data = { ...d, akt: a ? a.id : '', aktNama: a ? aktOpt(a)[1] : '' };
   await save(rec); F = null; go(back); done();
   const run = kondisiJalan(mine());
-  if (d.tahap === 'Sesudah' && run && ['loading', 'discharge'].includes(run.akt)) setTimeout(() => cekKondisi(`Sounding sesudah sudah diunggah. Bila ${AKT[run.akt].nama} sudah selesai, catat pergantiannya sekarang supaya durasinya tepat.`), 400);
+  if (d.tahap === 'Sesudah' && run && ['loading', 'discharge'].includes(run.akt)) setTimeout(() => cekKondisi(`Sounding sesudah sudah disimpan. Bila ${AKT[run.akt].nama} sudah selesai, catat pergantiannya sekarang supaya durasinya tepat.`), 400);
 }
 function vLop() {
   if (!F || F.kind !== 'lop') F = { kind: 'lop', d: { no: '', tgl: ymd(new Date()), akt: '', oleh: '', ke: '', perihal: '', ringkas: '', status: '', dok: [] } };
@@ -1979,7 +1981,7 @@ function detailBody(r, ro = false) {
     const d = r.data;
     b = `<dl class="kv"><dt>Tahap</dt><dd>${esc(d.tahap)}</dd>${klSounding(r) ? `<dt>Volume total</dt><dd>${esc(klSounding(r))}</dd>` : ''}${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}${d.saksi?.length ? `<dt>Disaksikan</dt><dd>${esc(d.saksi.join(', '))}</dd>` : ''}</dl>
 <div class="tw"><table><thead><tr><th>Titik</th><th>Nilai (cm)</th><th>Suhu °C</th></tr></thead><tbody>${d.rows.map(x => `<tr><td><b>${esc(x.n)}</b></td><td>${esc(x.v)}</td><td>${esc(x.s) || '–'}</td></tr>`).join('')}</tbody></table></div>
-<h3 class="sub">Foto dan dokumen</h3>${gallery([...d.rows.flatMap(x => x.foto), ...d.dok])}`;
+<h3 class="sub">Foto dan dokumen</h3>${gallery([...d.rows.flatMap(x => x.foto), ...d.dok]) || '<p class="empty">Tidak ada foto atau dokumen yang dilampirkan.</p>'}`;
   } else if (r.type === 'dokumen') {
     const d = r.data;
     b = `<dl class="kv"><dt>Jenis</dt><dd>${esc(d.jenis)}</dd>${d.no ? `<dt>Nomor</dt><dd>${esc(d.no)}</dd>` : ''}<dt>Tanggal</dt><dd>${tgl(fromYmd(d.tgl))}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}<dt>Berkas</dt><dd>${d.dok.length}</dd></dl>${d.ket ? `<p style="margin:0 0 16px">${esc(d.ket)}</p>` : ''}${gallery(d.dok)}`;
@@ -3464,7 +3466,7 @@ function dataHarian(kid, tg) {
   const pat = semuaPat, dok = [];
   if (pat.length) dok.push(`Checklist patroli: ${pat.length} laporan (${shift.filter(s => s.pats.length).map(s => `${s.label}${s.pats.length > 1 ? ` ${s.pats.length}x` : ''}${s.pats.some(korN) ? ' dikoreksi' : ''}`).join(', ')}), ${nFoto(pat)} foto titik patroli.`);
   const fa = nFoto(akt.filter(r => di(r.data.mulai.at) || (r.data.selesai && di(r.data.selesai.at)))); if (fa) dok.push(`Foto aktivitas kapal: ${fa} foto.`);
-  lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length || 0} berkas).`
+  lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length ? `${r.data.dok.length} berkas` : 'tanpa dokumen'}).`
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).` : `${r.data.jenis || 'Dokumen'}${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).`));
   if (dok.length) dok.push('Foto dan berkas asli tersimpan di aplikasi SmartPatrol OPR.');
 
@@ -3758,7 +3760,7 @@ function dataVoyage(kid, key, penyusun) {
   const dok = [];
   if (pats.length) dok.push(`Checklist patroli: ${pats.length} laporan, ${nFoto(pats)} foto titik patroli.`);
   const fa = nFoto(akt.filter(r => di(r.data.mulai.at) || (r.data.selesai && di(r.data.selesai.at)))); if (fa) dok.push(`Foto aktivitas kapal: ${fa} foto.`);
-  lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'} ${tgl(r.createdAt)}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length || 0} berkas).`
+  lain.forEach(r => dok.push(r.type === 'sounding' ? `Laporan sounding tahap ${r.data.tahap || '-'} ${tgl(r.createdAt)}${angkaKL(r.data.kl) != null ? `: ${teksKL(angkaKL(r.data.kl))}` : ''} (${r.data.dok?.length ? `${r.data.dok.length} berkas` : 'tanpa dokumen'}).`
     : r.type === 'lop' ? `Letter of Protest${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).` : `${r.data.jenis || 'Dokumen'}${nomorDok(r.data.no)} (${r.data.dok?.length || 0} berkas).`));
   if (dok.length) dok.push('Foto dan berkas asli tersimpan di aplikasi SmartPatrol OPR.');
   const temuanF = [], patroliF = [];
