@@ -324,7 +324,7 @@ function kirimOnboard() {
 // Sebelum kapal onboard, petugas tidak bisa mengisi patroli, aktivitas, atau dokumen: satu-satunya jalan adalah tombol
 // Mulai onboard di Beranda. Kunci berlaku per kapal (start onboard dari supervisor atau rekan satu kapal ikut membuka).
 const kunciOnb = () => !!me && !aktifJaga(kapal());
-const FORM_LAPOR = ['rutin', 'kondisi', 'mulai', 'selesai', 'sounding', 'lop', 'doklain', 'koreksi'];
+const FORM_LAPOR = ['rutin', 'kondisi', 'mulai', 'selesai', 'sounding', 'lop', 'doklain', 'koreksi', 'susulan'];
 const KUNCI_T = 'Tekan Mulai onboard dulu';
 const kunciT = () => (offAt(kapal()) ? 'Kapal sudah offboard' : KUNCI_T);
 const kunciBtn = (t = kunciT()) => `<span class="btn sm kunci" aria-disabled="true">${ic('lock', 16)} ${t}</span>`;
@@ -437,6 +437,13 @@ async function save(r) { await putR(r); const i = R.findIndex(x => x.id === r.id
 const base = type => ({ id: uid(), type, kapalId: me.kapal, petugasId: me.id, petugasNama: namaP(me), createdAt: new Date().toISOString(), gps: posisi(), sync: 'antri' });
 
 let syncing = false;
+// Laporan r selesai dikirim. Bila selama pengiriman laporan itu disimpan ulang (mis. dokumen susulan), versi barunya tetap
+// antre dan tidak ditimpa versi lama.
+async function tandaiTerkirim(r) {
+  const kini = R.find(x => x.id === r.id), now = new Date().toISOString();
+  if (kini && kini !== r) { kini.serverAt = now; await putR(kini); return; }
+  r.sync = 'terkirim'; r.serverAt = now; await putR(r);
+}
 async function sync() {
   kirimOnboard(); // start onboard yang tercatat di HP ini tapi belum terkirim
   if (!online() || syncing || (CLOUD && sesiPutus)) return;
@@ -448,12 +455,12 @@ async function sync() {
     await kirimOnboard(); // start onboard lebih dulu, supaya exit clearance masa jaga baru tidak ditolak server
     for (const r of q) {
       if (r.type === 'offboard' && LS.get('onbAntri', null)) continue;
-      try { await kirimLaporan(r); r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; updSync(); }
+      try { await kirimLaporan(r); await tandaiTerkirim(r); n++; updSync(); }
       catch (e) { gagal = e; break; }
     }
   } else {
     await new Promise(r => setTimeout(r, 900)); // simulasi unggah ke server
-    if (online()) for (const r of q) { r.sync = 'terkirim'; r.serverAt = new Date().toISOString(); await putR(r); n++; }
+    if (online()) for (const r of q) { await tandaiTerkirim(r); n++; }
   }
   syncing = false; updSync();
   if (n) toast(n > 1 ? `${n} laporan terkirim` : 'Laporan terkirim');
@@ -464,6 +471,7 @@ async function sync() {
     else toast(pesanAwan(gagal, 'Laporan belum terkirim'));
   }
   if (n && ['home', 'riwayat', 'aktivitas', 'dokumen', 'detail', ''].includes(route().r)) render();
+  if (!gagal && R.some(r => r.sync === 'antri' && !q.includes(r))) sync(); // disimpan selagi pengiriman berjalan
 }
 
 /* ---------- Server (Supabase): kirim & ambil ---------- */
@@ -490,7 +498,7 @@ async function kirimLaporan(r) {
     const path = `${r.kapalId}/${r.id}/${f.pid}.${extOf(f.type)}`, blob = await (await fetch(f.src)).blob();
     const { error } = await sbP.storage.from('laporan').upload(path, blob, { contentType: f.type || blob.type, upsert: true });
     if (error) throw error;
-    f.path = path; await putR(r);
+    f.path = path; await putR(R.find(x => x.id === r.id) || r);
   }
   // 2. Rekaman laporan tanpa isi berkas (cukup path-nya).
   const isi = isiServer(r);
@@ -553,7 +561,8 @@ async function gabungLaporan(sb, data) {
     baru.push(r);
   }
   await isiSrc(sb, baru);
-  for (const r of baru) await save(r);
+  // Diperiksa lagi: laporan bisa saja diubah di HP ini selagi tautan fotonya diambil.
+  for (const r of baru) if (R.find(x => x.id === r.id)?.sync !== 'antri') await save(r);
   return baru.length;
 }
 // Sesi petugas = sesi anonim Supabase yang sudah dicocokkan dengan NRP (baris di tabel perangkat).
@@ -1835,7 +1844,7 @@ ${fld('Disaksikan oleh', chips('d.saksi', ['Mualim I', 'Surveyor', 'Pihak Termin
 <h3 class="sub">Titik sounding</h3><p class="muted" style="font-size:14px">Tambahkan titik sesuai yang diukur di kapal.</p>
 ${rows}${dl('dl-titik', names)}
 <div class="row-btns"><button type="button" class="btn ghost sm" data-act="addRow">${ic('plus', 18)} Tambah titik</button>${prev.length ? '<button type="button" class="btn ghost sm" data-act="copyRows">Salin titik dari sounding terakhir</button>' : ''}</div>
-${fld('Dokumen sounding bertanda tangan', photos('d.dok', d.dok, 5, 'Dokumen', 1), { hint: 'Opsional. PDF atau foto, maksimal 5 berkas.' })}
+${fld('Dokumen sounding bertanda tangan', photos('d.dok', d.dok, MAKS_SDG, 'Dokumen', 1), { hint: `Opsional. PDF atau foto, maksimal ${MAKS_SDG} berkas. Bisa disusulkan nanti dari detail laporan.` })}
 ${errBox()}`,
     bar: '<button type="button" class="btn primary grow" data-act="simpanSounding">Simpan laporan sounding</button>',
   };
@@ -1852,6 +1861,41 @@ async function simpanSounding() {
   await save(rec); F = null; go(back); done();
   const run = kondisiJalan(mine());
   if (d.tahap === 'Sesudah' && run && ['loading', 'discharge'].includes(run.akt)) setTimeout(() => cekKondisi(`Sounding sesudah sudah disimpan. Bila ${AKT[run.akt].nama} sudah selesai, catat pergantiannya sekarang supaya durasinya tepat.`), 400);
+}
+// Dokumen susulan: PDF/foto yang ditambahkan ke laporan sounding yang sudah tersimpan, oleh petugas mana pun di kapal itu
+// (juga setelah kapal offboard). Berkas lama tidak bisa dihapus; berkas susulan mencatat waktu dan nama petugasnya.
+const MAKS_SDG = 5;
+const bisaSusulan = r => !!me && r?.type === 'sounding' && r.kapalId === me.kapal && r.data.dok.length < MAKS_SDG;
+const susulanTombol = r => (bisaSusulan(r) ? `<div class="kor-cta"><a class="btn primary" href="#/susulan/${esc(r.id)}">${ic('plus', 18)} Tambah dokumen susulan</a><small class="note-s">PDF atau foto. Isi laporan tidak berubah.</small></div>` : '');
+const susulanKet = dok => { const l = dok.filter(f => f.susulan); return l.length ? `<ul class="note-s susulan">${l.map(f => `<li>Susulan: ${esc(f.name || 'foto')} ∙ ${tgl(f.susulan.at)} ${hm(f.susulan.at)} ∙ ${esc(f.susulan.petugasNama)}</li>`).join('')}</ul>` : ''; };
+function vSusulan(id) {
+  const r = R.find(x => x.id === id), back = `#/detail/${id}`; if (!r) return vRiwayat();
+  if (!bisaSusulan(r)) return { back, title: 'Dokumen susulan', body: `<p class="callout">${r.type === 'sounding' && r.kapalId === me.kapal ? `Laporan ini sudah berisi ${MAKS_SDG} berkas, jadi tidak bisa ditambah lagi.` : 'Dokumen susulan hanya untuk laporan sounding kapal Anda.'}</p>` };
+  if (F?.kind !== 'susulan' || F.id !== id) F = { kind: 'susulan', id, d: { dok: [] } };
+  const sisa = MAKS_SDG - r.data.dok.length;
+  return {
+    back, title: 'Dokumen susulan', sub: titleOf(r),
+    body: `<p class="callout">${esc(titleOf(r))}, ${tgl(r.createdAt)} ${hm(r.createdAt)} oleh ${esc(r.petugasNama)}.${r.data.dok.length ? ` Sudah ada ${r.data.dok.length} berkas.` : ' Belum ada dokumen.'}</p>
+${fld('Dokumen sounding', photos('d.dok', F.d.dok, sisa, 'Dokumen', 1), { req: 1, hint: `PDF (maksimal 5 MB) atau foto. Bisa ditambah ${sisa} berkas lagi.` })}
+${errBox()}`,
+    bar: '<button type="button" class="btn primary grow" data-act="simpanSusulan">Simpan dokumen susulan</button>',
+  };
+}
+async function simpanSusulan(el) {
+  const f = F, id = f.id; if (!f.d.dok.length) return showErr(['Dokumen sounding']);
+  if (el) el.disabled = true;
+  // Ambil versi terbaru dulu (rekan bisa saja baru menambah dokumen); tanpa jawaban dalam 6 detik memakai salinan di HP.
+  if (CLOUD && online() && !sesiPutus) {
+    const ambil = async () => { const { data, error } = await sbP.from('laporan').select('isi, diterima').eq('id', id); if (!error && data?.length) await gabungLaporan(sbP, data); };
+    await Promise.race([ambil().catch(() => {}), new Promise(ok => setTimeout(ok, 6000))]);
+  }
+  if (F !== f) return; // petugas sudah meninggalkan halaman ini
+  const r = R.find(x => x.id === id), sisa = MAKS_SDG - (r?.data.dok.length || 0);
+  if (!r) { F = null; return go('#/riwayat'); }
+  if (f.d.dok.length > sisa) return showErr([`Laporan ini baru saja ditambah dokumen lain. Sisa tempat: ${Math.max(0, sisa)} berkas`]);
+  const now = new Date().toISOString(), baru = f.d.dok.map(x => ({ ...x, susulan: { at: now, petugasId: me.id, petugasNama: namaP(me) } }));
+  await save({ ...r, sync: 'antri', updatedAt: now, data: { ...r.data, dok: [...r.data.dok, ...baru] } });
+  F = null; go(`#/detail/${id}`); done(online() ? 'Dokumen tersimpan, sedang dikirim…' : '');
 }
 function vLop() {
   if (!F || F.kind !== 'lop') F = { kind: 'lop', d: { no: '', tgl: ymd(new Date()), akt: '', oleh: '', ke: '', perihal: '', ringkas: '', status: '', dok: [] } };
@@ -1981,7 +2025,7 @@ function detailBody(r, ro = false) {
     const d = r.data;
     b = `<dl class="kv"><dt>Tahap</dt><dd>${esc(d.tahap)}</dd>${klSounding(r) ? `<dt>Volume total</dt><dd>${esc(klSounding(r))}</dd>` : ''}${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}${d.saksi?.length ? `<dt>Disaksikan</dt><dd>${esc(d.saksi.join(', '))}</dd>` : ''}</dl>
 <div class="tw"><table><thead><tr><th>Titik</th><th>Nilai (cm)</th><th>Suhu °C</th></tr></thead><tbody>${d.rows.map(x => `<tr><td><b>${esc(x.n)}</b></td><td>${esc(x.v)}</td><td>${esc(x.s) || '–'}</td></tr>`).join('')}</tbody></table></div>
-<h3 class="sub">Foto dan dokumen</h3>${gallery([...d.rows.flatMap(x => x.foto), ...d.dok]) || '<p class="empty">Tidak ada foto atau dokumen yang dilampirkan.</p>'}`;
+<h3 class="sub">Foto dan dokumen</h3>${gallery([...d.rows.flatMap(x => x.foto), ...d.dok]) || '<p class="empty">Tidak ada foto atau dokumen yang dilampirkan.</p>'}${susulanKet(d.dok)}${ro ? '' : susulanTombol(r)}`;
   } else if (r.type === 'dokumen') {
     const d = r.data;
     b = `<dl class="kv"><dt>Jenis</dt><dd>${esc(d.jenis)}</dd>${d.no ? `<dt>Nomor</dt><dd>${esc(d.no)}</dd>` : ''}<dt>Tanggal</dt><dd>${tgl(fromYmd(d.tgl))}</dd>${d.aktNama ? `<dt>Aktivitas</dt><dd>${esc(d.aktNama)}</dd>` : ''}<dt>Berkas</dt><dd>${d.dok.length}</dd></dl>${d.ket ? `<p style="margin:0 0 16px">${esc(d.ket)}</p>` : ''}${gallery(d.dok)}`;
@@ -4846,7 +4890,7 @@ async function sambungKirim() {
 
 /* ---------- Kerangka & router ---------- */
 const NAV = [['home', 'Beranda', 'home'], ['aktivitas', 'History', 'anchor'], ['dokumen', 'Dokumen', 'doc'], ['riwayat', 'Riwayat', 'clock']];
-const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vAktivitas, kondisi: vKondisi, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail, koreksi: vKoreksi, clearance: vClearance };
+const VIEWS = { home: vHome, pilih: vPilih, rutin: vRutin, lihat: vLihat, aktivitas: vAktivitas, mulai: vAktivitas, kondisi: vKondisi, selesai: vSelesai, dokumen: vDokumen, sounding: vSounding, lop: vLop, doklain: vDokLain, riwayat: vRiwayat, detail: vDetail, koreksi: vKoreksi, susulan: vSusulan, clearance: vClearance };
 const SUP = { dashboard: vDashboard, laporan: vLaporan, armada: vArmada, penugasan: vPenugasan, petugas: vPetugas, kapal: vKapal, checkpoint: vCheckpoint, boarding: vBoarding };
 const app = $('#app');
 const route = () => { const [r = '', ...a] = location.hash.replace(/^#\/?/, '').split('/'); return { r, a }; };
@@ -4857,13 +4901,13 @@ function top(v) {
 }
 function render() {
   const { r, a } = route();
-  if (me && FORM_LAPOR.includes(r) && kunciOnb() && !(r === 'koreksi' && offAt(kapal()))) { history.replaceState(null, '', '#/home'); toast(offAt(kapal()) ? 'Kapal sudah offboard, jadi laporan baru tidak bisa diisi.' : 'Kapal belum onboard. Tekan Mulai onboard di Beranda dulu.'); return render(); }
+  if (me && FORM_LAPOR.includes(r) && kunciOnb() && !(['koreksi', 'susulan'].includes(r) && offAt(kapal()))) { history.replaceState(null, '', '#/home'); toast(offAt(kapal()) ? 'Kapal sudah offboard, jadi laporan baru tidak bisa diisi.' : 'Kapal belum onboard. Tekan Mulai onboard di Beranda dulu.'); return render(); }
   // Kapal petugas bisa saja dihapus supervisor: hitung ulang penugasannya, atau kembali ke pilih nama.
   if (me && !kapal()) { me = asMe(me); if (!me.kapal) { me = null; F = null; } }
   const v = SUP[r] ? (supOk() ? SUP[r](...a) : vSupLogin()) : !me ? vPilih() : (VIEWS[r] || vHome)(...a);
   const act = document.activeElement, aid = act && act !== document.body ? act.id : '', caret = act?.selectionStart;
   document.body.classList.toggle('wide', !!v.wide);
-  const tab = { kondisi: 'home', mulai: 'aktivitas', selesai: 'aktivitas', sounding: 'dokumen', lop: 'dokumen', doklain: 'dokumen', rutin: 'home', lihat: 'home', detail: 'riwayat', koreksi: 'riwayat', clearance: 'home' }[r] || r || 'home';
+  const tab = { kondisi: 'home', mulai: 'aktivitas', selesai: 'aktivitas', sounding: 'dokumen', lop: 'dokumen', doklain: 'dokumen', rutin: 'home', lihat: 'home', detail: 'riwayat', koreksi: 'riwayat', susulan: 'riwayat', clearance: 'home' }[r] || r || 'home';
   // Menu bawah tetap tampil di semua halaman petugas; tombol aksi (Kirim/Simpan) duduk tepat di atasnya.
   // Supervisor yang membuka kapal dari dashboard (v.tabs) mendapat menu bawah yang sama, menuju tampilan hanya-lihat.
   const tabs = v.tabs, showNav = !!tabs || (!!me && !SUP[r] && !v.wide);
@@ -5054,7 +5098,7 @@ const ACT = {
   obToggle: el => { el.disabled = true; return setOffBuka([el.dataset.id], el.getAttribute('aria-checked') !== 'true'); },
   obBukaSemua: el => { const v = !!el.dataset.v, ids = KAPAL.filter(k => aktifJaga(k) && !!k.offBuka !== v).map(k => k.id); if (confirm(v ? `Buka offboard untuk ${ids.length} kapal?\n\nPetugas kapal-kapal itu bisa langsung mengisi data offboard.` : `Tutup offboard untuk ${ids.length} kapal?`)) return setOffBuka(ids, v); },
   ckAdd: () => ckSheet(''), ckEdit: el => ckSheet(el.dataset.k), ckDel: el => hapusCk(el.dataset.k),
-  kirimRutin, simpanSelesai, simpanSounding, simpanLop, simpanDok,
+  kirimRutin, simpanSelesai, simpanSounding, simpanSusulan, simpanLop, simpanDok,
 };
 
 /* ---------- Event ---------- */

@@ -1045,6 +1045,7 @@ a.rs:active{transform:scale(.98)}
 .kor-tabs{flex-wrap:nowrap;overflow-x:auto;margin:0 0 12px;padding-bottom:4px;scrollbar-width:thin}
 .kor-tabs .chip{flex:none}
 .kor-cta{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;margin:24px 0 8px}
+.susulan{list-style:none;margin:8px 0 0;padding:0}
 .btn.kor-btn{background:var(--bad);color:#fff;min-width:240px}
 .kor-l{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:12px}
 .kor-l li small{display:block;color:var(--muted);font-size:14px}
