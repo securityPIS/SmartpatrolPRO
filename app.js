@@ -2219,25 +2219,31 @@ function barisRekap() {
     pid: r.petugasId, at: r.createdAt, akt: r.akt, selesai: r.data.selesai?.at, ref: r.data.akt, tahap: r.data.tahap, jenisDok: r.data.jenis, no: r.data.no, tgl: r.data.tgl }));
   return [...per.values()];
 }
-// Definisi angka sama dengan halaman Laporan: aman = laporan patroli tanpa temuan; temuan = jumlah temuan patroli dan kejadian
+// Semua shift wajib yang sudah selesai, per kapal: [{ k, day, si, lapor }]. Tanpa lapor = missed.
+function shiftWajibSelesai(rows, now) {
+  const lapor = new Set(rows.filter(x => x.type === 'rutin').map(x => `${x.kapalId}|${x.day}|${x.key}`)), hariIni = ymd(now), out = [];
+  KAPAL.filter(mulaiPertama).forEach(k => {
+    for (let d = mulaiPertama(k); d <= hariIni; d = geserHari(d, 1)) KEYS_SHIFT.forEach(key => {
+      const si = slotInfo(key, d); if (now < si.end || !wajibShift(k, si)) return;
+      out.push({ k, day: d, si, lapor: lapor.has(`${k.id}|${d}|${key}`) });
+    });
+  });
+  return out;
+}
+// Definisi angka sama dengan halaman Laporan: aman = laporan patroli tanpa temuan (shift missed tidak punya laporan, jadi tidak
+// pernah ikut); temuan = jumlah temuan patroli dan kejadian
 // aktivitas; missed = shift wajib yang sudah selesai tanpa laporan (belum onboard dan Toleransi onboard tidak dihitung);
 // dokumen = sounding, Letter of Protest, dan dokumen lain.
 function hitungRekap(now = new Date()) {
   const rows = barisRekap(), hariIni = ymd(now), n = t => rows.filter(x => x.type === t).length;
-  const lapor = new Set(rows.filter(x => x.type === 'rutin').map(x => `${x.kapalId}|${x.day}|${x.key}`));
-  let wajib = 0, missed = 0;
-  KAPAL.filter(mulaiPertama).forEach(k => {
-    for (let d = mulaiPertama(k); d <= hariIni; d = geserHari(d, 1)) KEYS_SHIFT.forEach(key => {
-      const si = slotInfo(key, d); if (now < si.end || !wajibShift(k, si)) return;
-      wajib++; if (!lapor.has(`${k.id}|${d}|${key}`)) missed++;
-    });
-  });
+  const shift = shiftWajibSelesai(rows, now), wajib = shift.length, missed = shift.filter(x => !x.lapor).length;
   const awal = [hariIni, ...rows.map(x => x.day), ...KAPAL.map(mulaiPertama)].filter(Boolean).sort()[0];
   return { awal, hari: Math.round((fromYmd(hariIni) - fromYmd(awal)) / 864e5) + 1, wajib, missed,
     patroli: n('rutin'), aman: rows.filter(x => x.type === 'rutin' && !x.tem).length, temuan: rows.reduce((a, x) => a + x.tem, 0),
     aktivitas: n('aktivitas'), sounding: n('sounding'), lop: n('lop'), lain: n('dokumen') };
 }
 // Isi kotak rekap, sama untuk halaman Laporan dan PDF. d = hasil hitungRekap, atau null selama belum termuat (hanya judulnya).
+// rinci = halaman rincian yang dibuka kotak itu (lihat RINCI); kosong bila jumlahnya 0. ketPdf = keterangan lebih pendek untuk PDF.
 function rekapIsi(d) {
   // Persen dibulatkan ke bawah supaya 100% hanya tertulis bila memang semuanya.
   const f = v => v.toLocaleString('id-ID'), pct = (a, b) => (b ? Math.floor((a / b) * 100) : 0), v = x => (d ? f(x) : null), z = d || {};
@@ -2246,11 +2252,11 @@ function rekapIsi(d) {
     patroli: v(z.patroli), patuh: d ? pct(d.wajib - d.missed, d.wajib) : 0, wajib: z.wajib || 0,
     patuhKet: d ? (d.wajib ? `${f(d.wajib - d.missed)} dari ${f(d.wajib)} shift wajib sudah dilaporkan` : 'Belum ada shift wajib yang selesai') : '',
     kotak: [
-      { cls: d ? 'ok' : '', ikon: 'check', label: 'Total aman', n: v(z.aman), ket: z.patroli ? `${pct(z.aman, z.patroli)}% patroli tanpa temuan` : 'Belum ada patroli' },
+      { cls: d ? 'ok' : '', ikon: 'check', label: 'Total aman', n: v(z.aman), ket: !z.patroli ? 'Belum ada patroli' : `${pct(z.aman, z.patroli)}% patroli tanpa temuan${z.missed ? `, tidak termasuk ${f(z.missed)} missed` : ''}`, ketPdf: z.missed && z.patroli ? `${pct(z.aman, z.patroli)}%, tidak termasuk ${f(z.missed)} missed` : '' },
       { cls: z.temuan ? 'bad' : '', ikon: 'alert', label: 'Total temuan', n: v(z.temuan), ket: z.temuan ? 'dari patroli dan aktifitas' : 'Tidak ada temuan' },
-      { cls: z.missed ? 'warn' : '', ikon: 'clock', label: 'Total missed', n: v(z.missed), ket: z.missed ? 'shift wajib tidak dilaporkan' : 'Tidak ada shift terlewat' },
-      { cls: '', ikon: 'anchor', label: 'Total aktifitas', n: v(z.aktivitas), ket: 'aktifitas kapal tercatat' },
-      { cls: '', ikon: 'doc', label: 'Total dokumen tersubmit', n: v(z.sounding + z.lop + z.lain), ket: d ? `${f(d.sounding)} sounding ∙ ${f(d.lop)} LoP ∙ ${f(d.lain)} dokumen lain` : '' },
+      { rinci: z.missed ? 'missed' : '', cls: z.missed ? 'warn' : '', ikon: 'clock', label: 'Total missed', n: v(z.missed), ket: z.missed ? 'shift wajib tidak dilaporkan' : 'Tidak ada shift terlewat' },
+      { rinci: z.aktivitas ? 'aktivitas' : '', cls: '', ikon: 'anchor', label: 'Total aktifitas', n: v(z.aktivitas), ket: 'aktifitas kapal tercatat' },
+      { rinci: z.sounding + z.lop + z.lain ? 'dokumen' : '', cls: '', ikon: 'doc', label: 'Total dokumen tersubmit', n: v(z.sounding + z.lop + z.lain), ket: d ? `${f(d.sounding)} sounding ∙ ${f(d.lop)} LoP ∙ ${f(d.lain)} dokumen lain` : '' },
     ],
   };
 }
@@ -2261,7 +2267,7 @@ function rekapHtml(now) {
   return `<aside class="rk" aria-labelledby="rk-h"><div class="rk-h"><h2 class="sec" id="rk-h">Rekap seluruh tanggal</h2><p>${info}</p></div>
 <dl class="rk-g"${d ? '' : ' aria-busy="true"'}>
 <div class="rk-t rk-u"><dt><span class="rk-i">${ic('shield', 20)}</span>Total patroli rutin</dt><dd><b>${v(x.patroli)}</b><span class="rk-m"><i style="width:${x.patuh}%"></i></span><small>${!d ? '&nbsp;' : x.wajib ? `Kepatuhan <strong>${x.patuh}%</strong> ∙ ${x.patuhKet}` : x.patuhKet}</small></dd></div>
-${x.kotak.map(k => `<div class="rk-t ${k.cls}"><dt><span class="rk-i">${ic(k.ikon, 18)}</span>${k.label}</dt><dd><b>${v(k.n)}</b><small>${d ? k.ket : '&nbsp;'}</small></dd></div>`).join('\n')}
+${x.kotak.map(k => `<div class="rk-t ${k.cls}${k.rinci ? ' rk-l' : ''}"><dt><span class="rk-i">${ic(k.ikon, 18)}</span>${k.label}</dt><dd><b>${v(k.n)}</b><small>${d ? k.ket : '&nbsp;'}</small>${k.rinci ? `<a class="rk-go" href="#/laporan/rekap/${k.rinci}" aria-label="Lihat detail ${k.label}">Lihat detail${ic('chev', 16)}</a>` : ''}</dd></div>`).join('\n')}
 </dl></aside>`;
 }
 // Ikon untuk PDF (jsPDF tidak bisa memakai SVG): garis di kotak 24 × 24, bentuknya sama dengan ICON di aplikasi.
@@ -2301,7 +2307,9 @@ function gambarRekapPdf(doc, x, y0, M, lebar) {
     const atas = i < 3, n = atas ? 3 : 2, w = (wk - celah * (n - 1)) / n, a = M + wu + celah + (atas ? i : i - 3) * (w + celah), b = y0 + (atas ? 0 : t + celah), c = WARNA[k.cls];
     doc.setFillColor(...PUTIH); doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(a, b, w, t, 2.6, 2.6, 'FD');
     chip(k.ikon, a + 3.6, b + 3.6, c || S2, c ? PUTIH : MUTED); tulis(k.label, a + 12, b + 7.9, 8.6, INK, 1);
-    tulis(k.n, a + 3.5, b + 18.4, 20, ['bad', 'warn'].includes(k.cls) ? c : INK, 1); tulis(k.ket, a + 3.6, b + 22.9, 7.4, MUTED);
+    tulis(k.n, a + 3.5, b + 18.4, 20, ['bad', 'warn'].includes(k.cls) ? c : INK, 1);
+    const ket = k.ketPdf || k.ket; let uk = 7.4; doc.setFont('helvetica', 'normal'); doc.setFontSize(uk); while (uk > 5.5 && doc.getTextWidth(pdfT(ket)) > w - 6.4) doc.setFontSize(uk -= 0.1);
+    tulis(ket, a + 3.6, b + 22.9, uk, MUTED);
   });
 }
 
@@ -2550,10 +2558,11 @@ async function pdfNilai() {
   for (let p = 1; p <= total; p++) { doc.setPage(p); tulis('Dihitung otomatis dari laporan petugas di SmartPatrol OPR', M, H - 7, 8, MUTED); tulis(`Halaman ${p} dari ${total}`, W - M, H - 7, 8, MUTED, 0, { align: 'right' }); }
   return { blob: doc.output('blob'), nama: `penilaian-terbaik_${ymd(now)}.pdf` };
 }
-async function unduhNilaiPdf(btn) {
+// buat = fungsi yang menghasilkan { blob, nama }; sebut = nama PDF di pesan.
+async function unduhLewatTombol(btn, buat, sebut) {
   const label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Menyiapkan PDF…';
-  try { const h = await pdfNilai(); unduhBlob(h.blob, h.nama); toast('PDF penilaian diunduh'); }
-  catch (e) { console.warn('PDF penilaian gagal dibuat', e); toast(String(e?.message || e).slice(0, 160)); }
+  try { const h = await buat(); unduhBlob(h.blob, h.nama); toast(`PDF ${sebut} diunduh`); }
+  catch (e) { console.warn(`PDF ${sebut} gagal dibuat`, e); toast(String(e?.message || e).slice(0, 160)); }
   finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
 }
 
@@ -2597,11 +2606,13 @@ function vArmada(kid, tab, id) {
 // #/laporan: semua laporan, disaring tanggal/kapal/jenis/status, dikelompokkan per tanggal lalu per kapal.
 // #/laporan/<tanggal>/<kapal>: tampilan kapal itu pada tanggal tersebut (sama dengan klik kapal di dashboard, hanya lihat).
 // #/laporan/<tanggal>/<kapal>/detail/<laporan>: detail satu laporan.
+// #/laporan/rekap/<missed|aktivitas|dokumen>[/<laporan>]: rincian kotak rekap (vRinci).
 // Tanggal laporan: patroli rutin = tanggal shift (Shift 2 yang dikirim lewat tengah malam tetap di tanggal mulainya); lainnya = tanggal dibuat.
 const tglLap = r => (r.type === 'rutin' ? r.data.tanggal : ymd(new Date(r.createdAt)));
 const JENIS_LAP = [['rutin', 'Patroli rutin'], ['aktivitas', 'Aktivitas'], ['sounding', 'Sounding'], ['lop', 'Letter of Protest'], ['dokumen', 'Dokumen lain'], ['offboard', 'Exit clearance']];
 const STATUS_LAP = [['', 'Semua status'], ['temuan', 'Ada temuan'], ['terlambat', 'Patroli terlambat'], ['tidak', 'Patroli tidak lengkap']];
 const LP_PRESET = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan ini'], ['semua', 'Semua']];
+let lapAsal = '#/laporan'; // tujuan tombol kembali dari tampilan kapal: daftar laporan atau rincian missed
 let lapF = null, lapHal = 1; // lapHal = halaman daftar (10 tanggal per halaman)
 const LP_PER = 10;
 const lapBuka = new Set(); // tanggal yang dibuka di daftar; bawaan semua tertutup
@@ -2733,6 +2744,8 @@ function durasiTabel(f) {
 const lpSel = (id, opts, v, label) => `<label class="lp-fl"><span>${label}</span><select id="${id}" aria-label="${label}">${opts.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 function vLaporan(tanggal, kid, sub, id) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(tanggal || '') && kid) return vLaporanKapal(tanggal, decodeURIComponent(kid), sub, id);
+  if (tanggal === 'rekap' && Object.hasOwn(RINCI, kid || '')) return vRinci(kid, sub);
+  lapAsal = '#/laporan';
   const f = lapFilter(), now = new Date(), hariIni = ymd(now);
   if (f.dari > f.sampai) [f.dari, f.sampai] = [f.sampai, f.dari];
   pastikanArsip(geserHari(f.dari, -7), f.sampai > hariIni ? hariIni : f.sampai);
@@ -2811,7 +2824,7 @@ ${KAPAL.some(x => x.id === kid) ? `<p class="meta"><a href="#/armada/${kidE}">Bu
   // Laporan Harian (PDF) kapal ini pada tanggal ini, beserta nomor Surat Perintah yang tercetak di dalamnya.
   const akhirS2 = slotInfo('malam', tanggal).end, vAktif = voyageSaat(kid, Math.min(+akhirS2, Date.now()));
   const harian = `<section class="lh-bar">${now >= akhirS2 ? `<button type="button" class="btn sm primary" data-act="lhPdf" data-k="${esc(kid)}" data-d="${tanggal}">${ic('doc', 18)} Unduh Laporan Harian (PDF)</button>` : `<span class="lh-tunggu">${ic('clock', 16)} Laporan Harian tersedia setelah Shift 2 selesai, ${tgl(akhirS2)} ${hm(akhirS2)}</span>`}${vAktif ? `<button type="button" class="btn sm primary" data-act="lvPdf" data-k="${esc(kid)}" data-v="${esc(vAktif.key)}">${ic('doc', 18)} Unduh Laporan Voyage${vAktif.label ? ` ${esc(vAktif.label)}` : ' (tanpa nomor)'} (PDF)</button>` : ''}<span class="lh-sp">Surat Perintah: <b>${esc(sprin() || 'belum diisi')}</b> <button type="button" class="btn sm ghost" data-act="lhSprin">Ubah</button></span></section>`;
-  return { ro: true, back: '#/laporan', right: rotag, title: k.nama, sub: subT, body: beranda({ ...c, bawahHero: harian }) + muat + navTgl };
+  return { ro: true, back: lapAsal, right: rotag, title: k.nama, sub: subT, body: beranda({ ...c, bawahHero: harian }) + muat + navTgl };
 }
 function unduhCsv() {
   const f = lapFilter(), g = grupLaporan(f, new Date());
@@ -2966,6 +2979,152 @@ async function unduhPdf(btn) {
   } catch (e) {
     console.warn('PDF gagal dibuat', e); toast(String(e?.message || e).slice(0, 160));
   } finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } else if (route().r === 'laporan' && bolehRender()) render(); }
+}
+
+/* ---------- Rincian rekap seluruh tanggal: Total missed, Total aktifitas, Total dokumen tersubmit ---------- */
+// Dibuka dari kotak rekap di halaman Laporan: daftar per kapal (terbanyak dulu) dan PDF berisi data yang sama.
+// types = jenis laporan yang dirinci; missed tidak punya laporan, jadi dihitung dari shift wajib (shiftWajibSelesai).
+// angka = ringkasan di atas daftar; sub = keterangan kapal; baris = satu baris di layar; kolom + sel = tabel per kapal di PDF;
+// ringkas = tabel Ringkasan per kapal di PDF, isi(zs) menghitung satu kapal atau semuanya (baris Total).
+const jmlJenis = (zs, t) => zs.reduce((a, z) => a + z.isi.filter(r => r.type === t).length, 0);
+const jmlAkt = (zs, a) => zs.reduce((n, z) => n + z.isi.filter(r => r.akt === a).length, 0);
+const aktAda = zs => [...K_URUT, ...Object.keys(AKT).filter(a => !K_URUT.includes(a) && jmlAkt(zs, a))];
+const shiftWajibN = zs => zs.reduce((a, z) => a + z.wajib, 0), isiN = zs => zs.reduce((a, z) => a + z.isi.length, 0);
+const timShift = x => (tugasBulan(x.day.slice(0, 7))[x.k.id] || []).map(id => namaP(PETUGAS.find(p => p.id === id))).filter(Boolean).join(', ');
+const jamShift = x => `${hm(x.si.start)}–${hm(x.si.end)}`;
+const ketDok = r => (r.type === 'sounding' ? klSounding(r) : r.type === 'lop' ? `${r.data.oleh || '-'} → ${r.data.ke || '-'}: ${r.data.perihal || '-'}` : r.data.ket || '');
+const RINCI = {
+  missed: {
+    label: 'Total missed', ket: 'Shift wajib yang sudah selesai tanpa laporan patroli. Belum onboard dan Toleransi onboard tidak dihitung.',
+    kosong: 'Semua shift wajib yang sudah selesai sudah dilaporkan.', urut: (a, b) => b.si.start - a.si.start,
+    angka: D => [[isiN(D.ada), 'shift missed'], [D.ada.length, 'kapal'], [shiftWajibN(D.kapal), 'shift wajib']],
+    sub: z => `dari ${z.wajib} shift wajib`,
+    baris: x => ({ ikon: 'clock', judul: `${x.si.label} ∙ ${tglPanjang(fromYmd(x.day))}`, ket: [jamShift(x), timShift(x) && `Petugas kapal bulan itu: ${timShift(x)}`], href: `#/laporan/${x.day}/${encodeURIComponent(x.k.id)}` }),
+    ringkas: D => ({ kapal: D.kapal, kepala: ['Shift wajib', 'Dilaporkan', 'Missed', 'Kepatuhan'], isi: zs => { const w = shiftWajibN(zs), m = isiN(zs); return [w, w - m, m, w ? `${Math.floor(((w - m) / w) * 100)}%` : '-']; } }),
+    kolom: [['Tanggal', 48], ['Shift', 18], ['Jam', 26], ['Petugas kapal bulan itu', 'auto']],
+    sel: x => [tglPanjang(fromYmd(x.day)), x.si.label, jamShift(x), timShift(x) || '-'],
+  },
+  aktivitas: {
+    label: 'Total aktifitas', types: ['aktivitas'], ket: 'Semua aktifitas kapal yang dicatat petugas, sejak laporan pertama sampai sekarang.',
+    kosong: 'Belum ada aktifitas kapal yang tercatat.', urut: byMulai,
+    angka: D => [[isiN(D.ada), 'aktifitas'], [D.ada.length, 'kapal'], [D.ada.flatMap(z => z.isi).filter(r => !akhirAkt(r)).length, 'masih berjalan']],
+    sub: z => aktAda([z]).filter(a => jmlAkt([z], a)).map(a => `${jmlAkt([z], a)} ${AKT[a].nama}`).join(' ∙ '),
+    baris: r => { const x = akhirAkt(r); return { ikon: iconOf(r), judul: aktNama(r), ket: [`${tglJam(r.data.mulai.at)}${x ? ` – ${tglJam(x)}` : ''}`, durHari((x || Date.now()) - new Date(r.data.mulai.at)), r.data.mulai.lokasi, r.petugasNama], pil: `${temuanOf(r) ? '<span class="pill bad">Kejadian</span>' : ''}${x ? '' : '<span class="pill open">Berjalan</span>'}` }; },
+    ringkas: D => { const a = aktAda(D.ada); return { kapal: D.ada, kepala: [...a.map(k => AKT[k].nama), 'Total'], isi: zs => [...a.map(k => jmlAkt(zs, k)), isiN(zs)] }; },
+    kolom: [['Aktifitas', 24], ['Mulai', 30.5], ['Selesai', 30.5], ['Durasi', 18], ['Lokasi', 'auto'], ['Petugas', 34]],
+    sel: r => { const x = akhirAkt(r); return [`${aktNama(r)}${temuanOf(r) ? ' (ada kejadian)' : ''}`, tglJam(r.data.mulai.at), !x ? 'Masih berjalan' : `${tglJam(x)}${r.data.selesai ? '' : ' (offboard)'}`, durHari((x || Date.now()) - new Date(r.data.mulai.at)), r.data.mulai.lokasi || '-', r.petugasNama]; },
+  },
+  dokumen: {
+    label: 'Total dokumen tersubmit', types: ['sounding', 'lop', 'dokumen'], ket: 'Laporan sounding, Letter of Protest (LoP), dan dokumen lain yang dikirim petugas. Klik satu dokumen untuk membuka isi dan berkasnya.',
+    kosong: 'Belum ada dokumen yang dikirim.', urut: byCreated,
+    angka: D => [[isiN(D.ada), 'dokumen'], [D.ada.length, 'kapal'], [jmlJenis(D.ada, 'sounding'), 'sounding'], [jmlJenis(D.ada, 'lop'), 'LoP'], [jmlJenis(D.ada, 'dokumen'), 'dokumen lain']],
+    sub: z => [['sounding', 'sounding'], ['lop', 'LoP'], ['dokumen', 'dokumen lain']].filter(([t]) => jmlJenis([z], t)).map(([t, l]) => `${jmlJenis([z], t)} ${l}`).join(' ∙ '),
+    baris: r => ({ ikon: iconOf(r), judul: titleOf(r), ket: [tglJam(r.createdAt), ketDok(r), `${berkasDi(r.data).length || 'tanpa'} berkas`, r.petugasNama] }),
+    ringkas: D => ({ kapal: D.ada, kepala: ['Sounding', 'Letter of Protest', 'Dokumen lain', 'Total'], isi: zs => [...['sounding', 'lop', 'dokumen'].map(t => jmlJenis(zs, t)), isiN(zs)] }),
+    kolom: [['Dikirim', 30.5], ['Dokumen', 45], ['Keterangan', 'auto'], ['Berkas', 14], ['Petugas', 34]],
+    sel: r => [tglJam(r.createdAt), titleOf(r), ketDok(r) || '-', berkasDi(r.data).length || '-', r.petugasNama],
+  },
+};
+const rinciBuka = new Set(); // '<rincian>/<kapal>' yang daftarnya dibuka; bawaan tertutup
+// kapal = semua kapal yang dihitung, ada = yang punya isi; keduanya terbanyak dulu.
+function dataRinci(j, now = new Date()) {
+  const C = RINCI[j], per = new Map(), kel = kid => per.get(kid) || per.set(kid, { k: kapalLap(kid), wajib: 0, isi: [] }).get(kid);
+  if (C.types) R.forEach(r => { if (C.types.includes(r.type)) kel(r.kapalId).isi.push(r); });
+  else shiftWajibSelesai(barisRekap(), now).forEach(x => { const z = kel(x.k.id); z.wajib++; if (!x.lapor) z.isi.push(x); });
+  const kapal = [...per.values()].sort((a, b) => b.isi.length - a.isi.length || a.k.nama.localeCompare(b.k.nama, 'id'));
+  kapal.forEach(z => z.isi.sort(C.urut));
+  return { kapal, ada: kapal.filter(z => z.isi.length) };
+}
+// Mode server: rekap hanya membawa kolom ringan, jadi isi laporan jenis itu diambil saat rinciannya dibuka (di memori saja, seperti
+// arsip). dari = baris rekap yang rinciannya sudah diambil, supaya laporan yang sudah dihapus di server tidak dicari terus.
+const rinci = { muat: null, err: '', lagi: 0, dari: {} };
+function lengkapRinci(j) {
+  const t = RINCI[j].types;
+  if (!CLOUD) return true;
+  if (!rekap.rows || !KAPAL.length) return false; // tanpa data kapal, shift missed belum bisa dihitung
+  if (!t || rinci.dari[j] === rekap.rows) return true;
+  const ada = new Set(R.map(r => r.id));
+  return rekap.rows.every(x => !t.includes(x.type) || ada.has(x.id));
+}
+function pastikanRinci(j) {
+  pastikanRekap();
+  if (!supOk() || !rekap.rows || rinci.muat || !navigator.onLine || Date.now() < rinci.lagi || lengkapRinci(j)) return;
+  const dari = rekap.rows;
+  rinci.muat = tarikRinci(RINCI[j].types)
+    .then(() => { rinci.dari[j] = dari; rinci.err = ''; }, e => { console.warn('Rincian rekap belum termuat', e); rinci.err = pesanAwan(e, 'Rincian belum termuat'); rinci.lagi = Date.now() + 50000; })
+    .finally(() => { rinci.muat = null; if (route().r === 'laporan' && bolehRender()) render(); });
+}
+async function tarikRinci(types) {
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sbS.from('laporan').select('isi, diterima').in('jenis', types).order('dibuat', { ascending: true }).order('id', { ascending: true }).range(i, i + 999);
+    if (error) throw error;
+    const ada = new Set(R.map(r => r.id));
+    data.forEach(row => { if (row.isi?.id && !ada.has(row.isi.id)) R.push({ ...row.isi, sync: 'terkirim', serverAt: row.diterima }); });
+    if (data.length < 1000) return;
+  }
+}
+// Untuk PDF: tunggu rekap dan isi laporannya selesai dimuat.
+async function rinciSiap(j) {
+  if (!(await rekapSiap())) throw new Error(rekap.err || 'Rekap belum termuat dari server. Periksa sinyal lalu coba lagi.');
+  rinci.lagi = 0;
+  for (let i = 0; i < 3 && !lengkapRinci(j); i++) { pastikanRinci(j); if (!rinci.muat) break; await rinci.muat; }
+  if (!lengkapRinci(j)) throw new Error(rinci.err || 'Rincian belum termuat dari server. Periksa sinyal lalu coba lagi.');
+}
+function vRinci(j, id) {
+  const C = RINCI[j], base = `#/laporan/rekap/${j}`, r = id && R.find(x => x.id === id);
+  pastikanRinci(j); lapAsal = base;
+  if (r) {
+    pastikanBerkas(r);
+    return { ro: true, back: base, right: `<span class="rotag" title="Supervisor hanya bisa melihat, tidak bisa mengisi atau mengubah laporan">${ic('eye', 16)}<span>Hanya lihat</span></span>`, title: titleOf(r), sub: `${kapalLap(r.kapalId).nama} ∙ ${tgl(fromYmd(tglLap(r)))}`, body: detailBody(r, true) };
+  }
+  const now = new Date(), siap = lengkapRinci(j), err = rekap.rows || !CLOUD ? rinci.err : rekap.err;
+  const D = siap ? dataRinci(j, now) : null, semua = D?.ada.every(z => rinciBuka.has(`${j}/${z.k.id}`)), f = n => n.toLocaleString('id-ID');
+  const kartu = z => {
+    const key = `${j}/${z.k.id}`, buka = rinciBuka.has(key);
+    return `<section class="lp-k${buka ? ' buka' : ''}"><h2><button type="button" class="lp-kh" id="rkb-${esc(key)}" data-act="rkTog" data-k="${esc(key)}" aria-expanded="${buka}" aria-controls="rkr-${esc(key)}"><span class="ri">${ic('anchor')}</span><span class="rt"><b>${esc(z.k.nama)}</b><small>${esc(C.sub(z))}</small></span><span class="rkd-n">${f(z.isi.length)}</span>${ic('chevd', 22)}</button></h2>
+<div class="lp-r" id="rkr-${esc(key)}"${buka ? '' : ' hidden'}>${buka ? z.isi.map(x => { const b = C.baris(x); return `<a class="row" href="${b.href || `${base}/${esc(x.id)}`}"><span class="ri">${ic(b.ikon)}</span><span class="rt"><b>${esc(b.judul)}</b><small>${b.ket.filter(Boolean).map(esc).join(' ∙ ')}</small></span>${b.pil ? `<span class="pills">${b.pil}</span>` : ''}${ic('chev', 18)}</a>`; }).join('') : ''}</div></section>`;
+  };
+  const isi = !siap ? (err ? `<p class="callout bad lp-err" role="alert">${esc(err)} <button type="button" class="btn sm ghost" data-act="rkUlang">Coba lagi</button></p>`
+      : `<div class="emptyst">${ic('refresh', 32)}<b>${navigator.onLine ? 'Memuat rincian…' : 'Perlu sinyal'}</b><p>${navigator.onLine ? 'Mengambil semua laporan dari server.' : 'Rincian diambil dari server saat ada sinyal.'}</p></div>`)
+    : !D.ada.length ? `<div class="emptyst">${ic('check', 32)}<b>Tidak ada data</b><p>${C.kosong}</p></div>`
+    : `<div class="pg-bar"><p>${C.angka(D).map(([n, l]) => `<span><b>${f(n)}</b>${l}</span>`).join('')}</p><button type="button" class="btn sm ghost" data-act="rkSemua" data-v="${semua ? 'tutup' : 'buka'}">${ic(semua ? 'updown' : 'chevd', 18)} ${semua ? 'Tutup semua' : 'Buka semua'}</button></div>
+<div class="rkd">${D.ada.map(kartu).join('')}</div>`;
+  return {
+    wide: true, cls: 'dash pg', back: '#/laporan', title: C.label, sub: 'Rekap seluruh tanggal', right: supRight('laporan'),
+    body: `<section class="pg-h"><div><p class="eyebrow">${ic('doc', 16)} Rekap seluruh tanggal</p><h1>${C.label}</h1><p>${C.ket}</p></div>${D?.ada.length ? `<button type="button" class="btn onband2" data-act="rkPdf" data-j="${j}">${ic('pdf', 20)} Unduh PDF</button>` : ''}</section>
+${isi}`,
+  };
+}
+// PDF rincian (A4 tegak): ringkasan per kapal, lalu satu tabel per kapal.
+async function pdfRinci(j) {
+  const [{ jsPDF, autoTable }, logo] = await Promise.all([muatPdf(), muatLogoPdf(), rinciSiap(j)]), now = new Date(), C = RINCI[j], D = dataRinci(j, now), ringkas = C.ringkas(D);
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), { W, H, M, NAVY, MUTED, INK, gaya, judul } = gayaLH(doc), f = n => (typeof n === 'number' ? (n ? n.toLocaleString('id-ID') : '-') : n);
+  const tglP = d => d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  kopLH(doc, logo, ['REKAP SELURUH TANGGAL', C.label.toUpperCase()], `${tglP(fromYmd(hitungRekap(now).awal))} – ${tglP(now)}`, now);
+  const catatan = (t, y) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED); const b = doc.splitTextToSize(pdfT(t), W - 2 * M); doc.text(b, M, y); return y + b.length * 4; };
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK);
+  doc.text(pdfT(C.angka(D).map(([n, l]) => `${n.toLocaleString('id-ID')} ${l}`).join(' · ')), M, 41);
+  let y = judul(catatan(C.ket.replace(/ Klik .*$/, ''), 46.5) + 4.5, 'Ringkasan per kapal');
+  const tengah = Object.fromEntries(ringkas.kepala.map((_, i) => [i + 2, { halign: 'center' }]));
+  autoTable(doc, { ...gaya, startY: y, rowPageBreak: 'avoid', showFoot: 'lastPage', styles: { ...gaya.styles, cellPadding: 1.3, valign: 'middle' },
+    head: [['No', 'Kapal', ...ringkas.kepala]], body: ringkas.kapal.map((z, i) => [i + 1, pdfT(z.k.nama), ...ringkas.isi([z]).map(f)]), foot: [['', 'Total', ...ringkas.isi(ringkas.kapal).map(f)]],
+    footStyles: { fillColor: [242, 244, 248], textColor: INK, fontStyle: 'bold' }, columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 1: { fontStyle: 'bold' }, ...tengah },
+    didParseCell: c => { if (c.section !== 'body' && c.column.index > 1) c.cell.styles.halign = 'center'; } });
+  const kolom = Object.fromEntries(C.kolom.map(([, w], i) => [i + 1, { cellWidth: w }]));
+  D.ada.forEach((z, i) => {
+    const nama = pdfT(`${z.k.nama}: ${z.isi.length.toLocaleString('id-ID')} ${C.angka(D)[0][1]}`);
+    y = judul(doc.lastAutoTable.finalY + (i ? 7.5 : 9), nama);
+    autoTable(doc, { ...gaya, startY: y, rowPageBreak: 'avoid', styles: { ...gaya.styles, fontSize: 8.6, cellPadding: 1.4 },
+      // Tabel yang berlanjut ke halaman berikutnya: tulis lagi nama kapalnya di atas.
+      didDrawPage: d => { if (d.pageNumber > 1) { doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text(`${nama} (lanjutan)`, M, 12.5); } },
+      head: [['No', ...C.kolom.map(([l]) => l)]], body: z.isi.map((x, n) => [n + 1, ...C.sel(x).map(pdfT)]), columnStyles: { 0: { cellWidth: 10, halign: 'center' }, ...kolom } });
+  });
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+    doc.text(pdfT(`SmartPatrol OPR · ${C.label}, rekap seluruh tanggal`), M, H - 6); doc.text(`Halaman ${p} dari ${total}`, W - M, H - 6, { align: 'right' });
+  }
+  return { blob: doc.output('blob'), nama: `rekap-${j}_${ymd(now)}.pdf` };
 }
 
 /* ---------- Laporan Standar (satu atau kedua shift) ke grup WhatsApp (supervisor) ---------- */
@@ -4941,7 +5100,7 @@ const ACT = {
   menu: openMenu,
   closeMenu: () => $('#menu').close(),
   nilaiSemua: el => nilaiSheet(el.dataset.j),
-  nilaiPdf: el => unduhNilaiPdf(el),
+  nilaiPdf: el => unduhLewatTombol(el, pdfNilai, 'penilaian'),
   sambung: () => { sambungErr = ''; bukaSambung(); },
   sambungKirim,
   onbBuka: () => onbSheet(),
@@ -5043,6 +5202,11 @@ const ACT = {
   // Buka/tutup semua tanggal di halaman yang sedang tampil.
   lpTogAll: el => { document.querySelectorAll('.lp-tg').forEach(b => (el.dataset.v === 'buka' ? lapBuka.add(b.dataset.d) : lapBuka.delete(b.dataset.d))); render(); },
   lpPdf: el => unduhPdf(el),
+  // Rincian rekap
+  rkTog: el => { const k = el.dataset.k; if (rinciBuka.has(k)) rinciBuka.delete(k); else rinciBuka.add(k); render(); },
+  rkSemua: el => { document.querySelectorAll('.rkd [data-act=rkTog]').forEach(b => (el.dataset.v === 'buka' ? rinciBuka.add(b.dataset.k) : rinciBuka.delete(b.dataset.k))); render(); },
+  rkUlang: () => { rekap.lagi = rinci.lagi = 0; render(); },
+  rkPdf: el => unduhLewatTombol(el, () => pdfRinci(el.dataset.j), RINCI[el.dataset.j].label.toLowerCase()),
   // Laporan Standar / FORMAT DOMKER ke WhatsApp
   waBuka,
   // Shift bisa dipilih satu atau keduanya; minimal satu tetap terpilih.

@@ -757,6 +757,15 @@ a.rs:active{transform:scale(.98)}
 .rk-u strong{color:#fff}
 .rk-m{display:block;height:8px;margin:10px 0 3px;border-radius:4px;background:rgba(61,220,151,.22);overflow:hidden}
 .rk-m i{display:block;height:100%;border-radius:4px;background:#3ddc97}
+/* Kotak yang punya rincian: seluruh kotak bisa diklik (area klik = ::after tautan Lihat detail) */
+.rk-l{position:relative;transition:border-color 150ms ease,background-color 150ms ease}
+.rk-t.rk-l dd{flex:1}
+.rk-go{display:inline-flex;align-items:center;gap:2px;margin-top:auto;padding-top:5px;font-weight:700;font-size:14px;line-height:1.3;text-decoration:none;color:var(--ink)}
+.rk-go::after{content:"";position:absolute;inset:0;border-radius:11px}
+.rk-go:focus-visible{outline:none}
+.rk-go:focus-visible::after{outline:2.5px solid var(--bad);outline-offset:2px}
+.rk-l:active{background:var(--surface2)}
+@media(hover:hover) and (pointer:fine){.rk-l:hover{border-color:var(--muted)}.rk-l:hover .rk-go{text-decoration:underline;text-underline-offset:3px}}
 .rk-sk{display:inline-block;width:1.5em;height:.72em;border-radius:8px;background:currentColor;opacity:.12}
 :root[data-theme=dark] .rk-u{border-color:var(--line);background:var(--band2)}
 @media(min-width:700px) and (max-width:1099px){
@@ -790,6 +799,19 @@ a.rs:active{transform:scale(.98)}
 .lp-r .row{min-height:60px;padding-left:22px}
 .lp-r .row:first-child{border-top:1px solid var(--line)}
 .lp-r .ri{width:36px;height:36px;background:var(--surface2);color:var(--ink)}
+/* Rincian rekap: satu kartu per kapal, judulnya tombol buka/tutup */
+.rkd{display:flex;flex-direction:column;gap:10px;margin-top:16px;padding:0 max(4vw,16px)}
+.rkd h2{font:inherit}
+.rkd .lp-kh{width:100%;flex-wrap:nowrap;border:0;background:var(--surface2);font:inherit;text-align:left;cursor:pointer}
+.rkd .lp-kh:focus-visible{outline-offset:-3px}
+.rkd .lp-kh>.ic{color:var(--muted);transition:transform 180ms var(--ease-out)}
+.rkd .lp-k.buka .lp-kh>.ic{transform:rotate(180deg)}
+.rkd-n{flex:none;font:800 30px/1 var(--head);font-variant-numeric:tabular-nums}
+.rkd .lp-r .row{align-items:flex-start}
+.rkd .lp-r .rt{overflow-wrap:anywhere}
+.rkd .lp-r .row>.ic{align-self:center;color:var(--muted)}
+.rkd .lp-r .pills{flex:none;align-self:center}
+@media(hover:hover) and (pointer:fine){.rkd .row:hover{background:var(--surface2)}}
 .lp-more{display:flex;margin:18px auto 0;gap:6px}
 .lp-day{display:flex;justify-content:space-between;gap:10px;margin-top:28px}
 .lh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
